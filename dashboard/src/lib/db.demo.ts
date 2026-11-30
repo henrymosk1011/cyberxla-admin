@@ -2,13 +2,15 @@
 // (vite.config.ts only aliases $db to this file in demo mode).
 import catalogSeed from "../../../tests/fixtures/catalog.json";
 import reportSeed from "../../../tests/fixtures/report-content.json";
+import reportDataSeed from "../../../tests/fixtures/report-data.json";
+import { failureKey } from "./failures.ts";
 import weeklyPage1 from "./demo/report-weekly-1.png";
 import weeklyPage2 from "./demo/report-weekly-2.png";
 import monthlyPage1 from "./demo/report-monthly-1.png";
 import monthlyPage2 from "./demo/report-monthly-2.png";
 import { priceQuote } from "./catalog.ts";
 import { catalog as liveCatalog } from "./store.svelte.ts";
-import type { Audit, AuditAuthorization, AuditDelivery, AuditEntry, AuditFinding, AuditGrade, AuditRow, AuditSettings, AuthState, ChangeEvent, Client, ClientService, Credential, Db, Lead, LeadStatus, Note, PackageRow, Payment, Project, Proposal, ProposalAcceptance, ProposalEvent, ProposalStatus, ProposalTemplate, ProposalVersion, ProjectService, ProjectStatus, Prospect, ProspectNote, ProspectStatus, Quote, QuoteSettings, QuoteStatus, Report, ReportContent, ReportPage, ReportSettings, ServiceCategory, ServiceRow, UnifiStatus, VaultConfig } from "./types.ts";
+import type { Audit, AuditAuthorization, AuditDelivery, AuditEntry, AuditFinding, AuditGrade, AuditRow, AuditSettings, AuthState, ChangeEvent, Client, ClientService, Credential, Db, FailureNotes, Lead, LeadStatus, Note, PackageRow, Payment, Project, Proposal, ProposalAcceptance, ProposalEvent, ProposalStatus, ProposalTemplate, ProposalVersion, ProjectService, ProjectStatus, Prospect, ProspectNote, ProspectStatus, Quote, QuoteSettings, QuoteStatus, Report, ReportContent, ReportData, ReportPage, ReportSettings, ServiceCategory, ServiceRow, UnifiStatus, VaultConfig } from "./types.ts";
 import templateSeed from "../../../tests/fixtures/workspace-template.json";
 import { normalizeDoc, resolveDoc, totals as quoteTotals, varsFor, type ProposalDoc } from "../../../supabase/functions/_shared/proposal.ts";
 
@@ -181,7 +183,9 @@ const reportsChanged = () => reportListeners.forEach((cb) => cb());
   const weeklyContent = reportSeed.weekly.content as ReportContent;
   const monthlyContent = reportSeed.monthly.content as ReportContent;
   const renamed = (c: ReportContent, name: string): ReportContent => ({ ...structuredClone(c), title: name, doc_title: c.doc_title.replace("Harbor Light Dental", name) });
-  const add = (o: { client: Client; period: "weekly" | "monthly"; content: ReportContent; email: { subject: string; body: string }; sendAt: number; status: Report["status"]; test?: boolean; warnings?: string[]; error?: string | null; pages?: string[] }) => {
+  // The internal model each report was made from (made up, see the fixture's _note).
+  const dataOf = (period: "weekly" | "monthly") => structuredClone((period === "weekly" ? reportDataSeed.weekly : reportDataSeed.monthly) as unknown as ReportData);
+  const add = (o: { client: Client; period: "weekly" | "monthly"; content: ReportContent; email: { subject: string; body: string }; sendAt: number; status: Report["status"]; test?: boolean; warnings?: string[]; error?: string | null; pages?: string[]; notes?: FailureNotes }) => {
     const id = uuid();
     const created = new Date(o.sendAt - 20 * 3600000).toISOString();
     const friday = ymd(o.sendAt - 3 * 86400000);
@@ -196,7 +200,7 @@ const reportsChanged = () => reportListeners.forEach((cb) => cb());
       period_start: o.period === "weekly" ? friday : `${monthKey}-01`, period_end: o.period === "weekly" ? friday : ymd(new Date(lastMonth.getFullYear(), lastMonth.getMonth() + 1, 0).getTime()),
       is_test: !!o.test, status: o.status, send_at: new Date(o.sendAt).toISOString(), recipients: o.client.report_recipients, cc: o.client.report_cc,
       subject, email_body: body, content: o.content, original: { content: structuredClone(o.content), subject, email_body: body },
-      failure_count: o.period === "weekly" ? 5 : 4, warnings: o.warnings ?? [], content_version: 1, rendered_version: 1, rendered_at: created, render_error: null,
+      data: dataOf(o.period), failure_count: dataOf(o.period).failures.length, failure_notes: o.notes ?? {}, warnings: o.warnings ?? [], content_version: 1, rendered_version: 1, rendered_at: created, render_error: null,
       claimed_at: o.status === "sent" || o.status === "failed" ? new Date(o.sendAt + 120000).toISOString() : null, attempts: o.status === "sent" || o.status === "failed" ? 1 : 0,
       sent_at: o.status === "sent" ? new Date(o.sendAt + 240000).toISOString() : null, error: o.error ?? null, cleared_at: null,
     });
@@ -212,7 +216,14 @@ const reportsChanged = () => reportListeners.forEach((cb) => cb());
   add({ client: h, period: "weekly", content: withNetwork, email: reportSeed.weekly.email, sendAt: nextMon, status: "scheduled", pages: [weeklyPage1, weeklyPage2] });
   add({ client: h, period: "monthly", content: monthlyContent, email: reportSeed.monthly.email, sendAt: nextMon, status: "held", pages: [monthlyPage1, monthlyPage2] });
   add({ client: h, period: "weekly", content: weeklyContent, email: reportSeed.weekly.email, sendAt: nextMon, status: "held", test: true, pages: [weeklyPage1, weeklyPage2] });
-  add({ client: h, period: "weekly", content: weeklyContent, email: reportSeed.weekly.email, sendAt: lastMon, status: "sent" });
+  // Last week's answers, so this week's report offers to reuse them.
+  const checked = new Date(lastMon - 18 * 3600000).toISOString();
+  const threat = "Microsoft Safety Scanner found 1 threat (VirTool:Win32/DefenderTamperingRestore).";
+  add({ client: h, period: "weekly", content: weeklyContent, email: reportSeed.weekly.email, sendAt: lastMon, status: "sent", notes: {
+    [failureKey("Front Desk", threat)]: { status: "ok", note: "Checked Front Desk by hand: nothing else found. Watching it.", at: checked },
+    [failureKey("Billing", threat)]: { status: "ok", note: "Same detection as Front Desk.", at: checked },
+    [failureKey("Xray Room", "Restart failed: Restart was blocked by an open application.")]: { status: "fixed", note: "Closed the imaging app and restarted it.", at: checked },
+  } });
   if (others[0]) {
     add({ client: others[0], period: "weekly", content: renamed(weeklyContent, others[0].company ?? "Client"), email: reportSeed.weekly.email, sendAt: nextMon, status: "held",
       warnings: [`No patch run this week. The report repeats the run from ${ymd(lastMon - 3 * 86400000)}.`] });
@@ -228,7 +239,7 @@ const reportsChanged = () => reportListeners.forEach((cb) => cb());
 function logReport(action: AuditEntry["action"], before: Report | null, after: Report | null) {
   const light = (r: Report | null, keepContent: boolean) => {
     if (!r) return null;
-    const { original: _o, content, ...rest } = r;
+    const { original: _o, content, data: _d, ...rest } = r;
     return keepContent ? { ...rest, content } : rest;
   };
   const contentChanged = !!before && !!after && JSON.stringify(before.content) !== JSON.stringify(after.content);
@@ -669,8 +680,13 @@ const db: Db = {
     listeners.add(cb);
     return () => listeners.delete(cb);
   },
-  reports: () => wait(reports.map(({ content: _c, original: _o, email_body: _b, ...r }) => r).sort((a, b) => b.send_at.localeCompare(a.send_at))),
+  reports: () => wait(reports.map(({ content: _c, original: _o, email_body: _b, data: _d, ...r }) => r).sort((a, b) => b.send_at.localeCompare(a.send_at))),
   report: (id) => wait(reports.find((r) => r.id === id) ?? null),
+  previousReport: (r) => {
+    const p = reports.filter((x) => x.client_id === r.client_id && x.period === r.period && !x.is_test && x.id !== r.id && x.created_at < r.created_at)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+    return wait(p ? { id: p.id, period_key: p.period_key, failure_notes: p.failure_notes } : null);
+  },
   reportFiles: (id) => {
     const r = reports.find((x) => x.id === id);
     if (!r || !r.rendered_version) return wait([]);
@@ -689,7 +705,8 @@ const db: Db = {
   async updateReport(id, patch) {
     const r = reports.find((x) => x.id === id)!;
     const before = structuredClone(r);
-    if ((r.status === "sending" || r.status === "sent") && Object.keys(patch).some((k) => k !== "status")) throw new Error(`This report is ${r.status} and can't be edited`);
+    // What was done about failures is internal, so it can change after sending too.
+    if ((r.status === "sending" || r.status === "sent") && Object.keys(patch).some((k) => k !== "status" && k !== "failure_notes")) throw new Error(`This report is ${r.status} and can't be edited`);
     if (patch.status && patch.status !== r.status && !ALLOWED[r.status]!.includes(patch.status)) throw new Error(`A report can't go from ${r.status} to ${patch.status}`);
     if (patch.recipients && (patch.recipients.length < 1 || patch.recipients.length > 10)) throw new Error("Something isn't valid: check the recipients (1 to 10 real addresses), the subject, and the body.");
     Object.assign(r, patch, { updated_at: new Date().toISOString() });

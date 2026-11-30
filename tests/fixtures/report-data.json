@@ -1,0 +1,3015 @@
+{
+ "_note": "Made up: the internal report model (reports.data) built by the reports repo from its invented test snapshot. Every name and number is invented.",
+ "weekly": {
+  "client": {
+   "name": "Harbor Light Dental",
+   "group": "DEMO"
+  },
+  "period": "weekly",
+  "periodLabel": "Weekly",
+  "periodStart": "2026-11-06T12:00:00.000Z",
+  "periodEnd": "2026-11-06T12:00:00.000Z",
+  "asOf": "2026-11-08T20:05:00.000Z",
+  "latestRunDate": "2026-11-06T12:00:00.000Z",
+  "nextWindow": "2026-11-13T20:05:00.000Z",
+  "rows": [
+   {
+    "id": "ep-08",
+    "rawName": "(HLD)BACK OFFICE (9100)",
+    "name": "Back Office",
+    "host": "HLD-BACKOFFICE",
+    "installed": [
+     {
+      "name": "Google Chrome 130.0.6723.92",
+      "severity": "Critical"
+     }
+    ],
+    "installCount": 1,
+    "failedUpdates": [],
+    "user": "HLD\\backoffice",
+    "os": "Windows 11 Pro",
+    "lastSeen": "2026-11-07T04:11:29.000Z",
+    "daysSilent": 1,
+    "lastBoot": "2026-11-07T05:50:00.000Z",
+    "rebootRequired": false,
+    "runResults": [
+     {
+      "date": "2026-11-06",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     }
+    ],
+    "latest": {
+     "date": "2026-11-06",
+     "status": "Success",
+     "description": "Completed.",
+     "installed": [
+      {
+       "name": "Google Chrome 130.0.6723.92",
+       "severity": "Critical"
+      }
+     ],
+     "failed": [],
+     "failedUpdates": [],
+     "failedUnnamed": 0
+    },
+    "okRuns": 1,
+    "reboot": {
+     "status": "Success",
+     "description": "Completed."
+    },
+    "pending": 1,
+    "pendingSecurity": 0,
+    "overdue": [],
+    "missing": [
+     {
+      "name": "Notepad++ 8.7.1",
+      "kb": null,
+      "update_type": "Third party",
+      "severity": "Moderate",
+      "approval_status": "Approved",
+      "release_date": "2026-11-02",
+      "sla_status": "On time",
+      "sla_deadline": "2026-11-16"
+     }
+    ],
+    "cveTotal": 169,
+    "cveCritical": 5,
+    "cveHigh": 19,
+    "topCves": [
+     {
+      "cve_id": "CVE-2026-10001",
+      "cvss": 9.8,
+      "product": "Google Chrome",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10022",
+      "cvss": 9.1,
+      "product": "Adobe Acrobat Reader DC",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10333",
+      "cvss": 7.5,
+      "product": "Microsoft Windows",
+      "remediation_status": "No fix yet",
+      "kev": "No"
+     }
+    ],
+    "status": "Protected",
+    "tone": "good",
+    "unusedLabel": false,
+    "scan": {
+     "checkedAt": "2026-11-07T07:30:00.000Z",
+     "avast": {
+      "on": true,
+      "current": true
+     },
+     "mb": {
+      "installed": true,
+      "last": {
+       "at": "2026-10-14T11:00:05.000Z",
+       "result": "completed",
+       "threats": 0,
+       "kind": "scheduledScan",
+       "days": 25
+      },
+      "recent": true
+     },
+     "msert": {
+      "at": "2026-11-07T07:20:00.000Z",
+      "days": 1,
+      "threats": 0,
+      "names": [],
+      "recent": true
+     },
+     "avastReport": {
+      "name": "full virus scan",
+      "at": "2026-11-07T06:31:10.000Z",
+      "days": 1,
+      "infected": 0,
+      "files": 740330,
+      "recent": true
+     },
+     "attention": []
+    },
+    "scanCheck": null
+   },
+   {
+    "id": "ep-03",
+    "rawName": "(HLD)BILLING (5120)",
+    "name": "Billing",
+    "host": "HLD-BILLING-01",
+    "installed": [
+     {
+      "name": "Zoom Workplace 6.2.6",
+      "severity": null
+     }
+    ],
+    "installCount": 1,
+    "failedUpdates": [
+     {
+      "name": "Microsoft 365 Apps for business (Version 2410)",
+      "reason": "Failed to install Microsoft 365 Apps for business (Version 2410). Install error 0x80070643."
+     }
+    ],
+    "user": "HLD\\billing",
+    "os": "Windows 10 Pro",
+    "lastSeen": "2026-11-07T04:11:29.000Z",
+    "daysSilent": 1,
+    "lastBoot": "2026-11-07T05:50:00.000Z",
+    "rebootRequired": false,
+    "runResults": [
+     {
+      "date": "2026-11-06",
+      "status": "Error",
+      "description": "The action completed with 1 error(s).",
+      "installed": [
+       {
+        "name": "Zoom Workplace 6.2.6",
+        "severity": null
+       }
+      ],
+      "failed": [
+       "Install failed for Microsoft 365 Apps for business (Version 2410): Install error 0x80070643."
+      ],
+      "failedUpdates": [
+       {
+        "name": "Microsoft 365 Apps for business (Version 2410)",
+        "reason": "Failed to install Microsoft 365 Apps for business (Version 2410). Install error 0x80070643."
+       }
+      ],
+      "failedUnnamed": 0
+     }
+    ],
+    "latest": {
+     "date": "2026-11-06",
+     "status": "Error",
+     "description": "The action completed with 1 error(s).",
+     "installed": [
+      {
+       "name": "Zoom Workplace 6.2.6",
+       "severity": null
+      }
+     ],
+     "failed": [
+      "Install failed for Microsoft 365 Apps for business (Version 2410): Install error 0x80070643."
+     ],
+     "failedUpdates": [
+      {
+       "name": "Microsoft 365 Apps for business (Version 2410)",
+       "reason": "Failed to install Microsoft 365 Apps for business (Version 2410). Install error 0x80070643."
+      }
+     ],
+     "failedUnnamed": 0
+    },
+    "okRuns": 0,
+    "reboot": {
+     "status": "Success",
+     "description": "Completed."
+    },
+    "pending": 2,
+    "pendingSecurity": 1,
+    "overdue": [
+     {
+      "name": "VLC media player 3.0.21",
+      "kb": null,
+      "update_type": "Security Updates",
+      "severity": "Critical",
+      "approval_status": "Approved",
+      "release_date": "2026-10-01",
+      "sla_status": "Overdue",
+      "sla_deadline": "2026-10-15"
+     }
+    ],
+    "missing": [
+     {
+      "name": "Notepad++ 8.7.1",
+      "kb": null,
+      "update_type": "Third party",
+      "severity": "Moderate",
+      "approval_status": "Approved",
+      "release_date": "2026-11-02",
+      "sla_status": "On time",
+      "sla_deadline": "2026-11-16"
+     },
+     {
+      "name": "VLC media player 3.0.21",
+      "kb": null,
+      "update_type": "Security Updates",
+      "severity": "Critical",
+      "approval_status": "Approved",
+      "release_date": "2026-10-01",
+      "sla_status": "Overdue",
+      "sla_deadline": "2026-10-15"
+     }
+    ],
+    "cveTotal": 134,
+    "cveCritical": 6,
+    "cveHigh": 14,
+    "topCves": [
+     {
+      "cve_id": "CVE-2026-10001",
+      "cvss": 9.8,
+      "product": "Google Chrome",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10022",
+      "cvss": 9.1,
+      "product": "Zoom Workplace",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10333",
+      "cvss": 7.5,
+      "product": "Microsoft Windows",
+      "remediation_status": "No fix yet",
+      "kev": "No"
+     }
+    ],
+    "status": "Needs attention",
+    "tone": "warn",
+    "unusedLabel": false,
+    "scan": {
+     "checkedAt": "2026-11-07T07:30:00.000Z",
+     "avast": {
+      "on": true,
+      "current": true
+     },
+     "mb": {
+      "installed": true,
+      "last": {
+       "at": "2026-10-14T11:00:05.000Z",
+       "result": "completed",
+       "threats": 0,
+       "kind": "scheduledScan",
+       "days": 25
+      },
+      "recent": true
+     },
+     "msert": {
+      "at": "2026-11-07T07:20:00.000Z",
+      "days": 1,
+      "threats": 1,
+      "names": [
+       "VirTool:Win32/DefenderTamperingRestore"
+      ],
+      "recent": true
+     },
+     "avastReport": {
+      "name": "full virus scan",
+      "at": "2026-11-07T06:31:10.000Z",
+      "days": 1,
+      "infected": 0,
+      "files": 740330,
+      "recent": true
+     },
+     "attention": [
+      "Microsoft Safety Scanner found 1 threat (VirTool:Win32/DefenderTamperingRestore)."
+     ]
+    },
+    "scanCheck": null
+   },
+   {
+    "id": "ep-06",
+    "rawName": "(HLD)CONSULT (8120)",
+    "name": "Consult",
+    "host": "Consult",
+    "installed": [],
+    "installCount": 0,
+    "failedUpdates": [],
+    "user": "HLD\\consult",
+    "os": "Windows 11 Pro",
+    "lastSeen": "2026-11-07T04:11:29.000Z",
+    "daysSilent": 1,
+    "lastBoot": "2026-11-07T05:50:00.000Z",
+    "rebootRequired": false,
+    "runResults": [
+     {
+      "date": "2026-11-06",
+      "status": "No result",
+      "description": "Device did not report for this run",
+      "installed": [],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     }
+    ],
+    "latest": {
+     "date": "2026-11-06",
+     "status": "No result",
+     "description": "Device did not report for this run",
+     "installed": [],
+     "failed": [],
+     "failedUpdates": [],
+     "failedUnnamed": 0
+    },
+    "okRuns": 0,
+    "reboot": null,
+    "pending": 2,
+    "pendingSecurity": 1,
+    "overdue": [
+     {
+      "name": "VLC media player 3.0.21",
+      "kb": null,
+      "update_type": "Security Updates",
+      "severity": "Critical",
+      "approval_status": "Approved",
+      "release_date": "2026-10-01",
+      "sla_status": "Overdue",
+      "sla_deadline": "2026-10-15"
+     }
+    ],
+    "missing": [
+     {
+      "name": "Notepad++ 8.7.1",
+      "kb": null,
+      "update_type": "Third party",
+      "severity": "Moderate",
+      "approval_status": "Approved",
+      "release_date": "2026-11-02",
+      "sla_status": "On time",
+      "sla_deadline": "2026-11-16"
+     },
+     {
+      "name": "VLC media player 3.0.21",
+      "kb": null,
+      "update_type": "Security Updates",
+      "severity": "Critical",
+      "approval_status": "Approved",
+      "release_date": "2026-10-01",
+      "sla_status": "Overdue",
+      "sla_deadline": "2026-10-15"
+     }
+    ],
+    "cveTotal": 155,
+    "cveCritical": 6,
+    "cveHigh": 17,
+    "topCves": [
+     {
+      "cve_id": "CVE-2026-10001",
+      "cvss": 9.8,
+      "product": "Google Chrome",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10022",
+      "cvss": 9.1,
+      "product": "Adobe Acrobat Reader DC",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10333",
+      "cvss": 7.5,
+      "product": "Microsoft Windows",
+      "remediation_status": "No fix yet",
+      "kev": "No"
+     }
+    ],
+    "status": "Needs attention",
+    "tone": "warn",
+    "unusedLabel": false,
+    "scan": {
+     "checkedAt": "2026-11-07T07:30:00.000Z",
+     "avast": {
+      "on": true,
+      "current": true
+     },
+     "mb": {
+      "installed": true,
+      "last": {
+       "at": "2026-10-14T11:00:05.000Z",
+       "result": "completed",
+       "threats": 0,
+       "kind": "scheduledScan",
+       "days": 25
+      },
+      "recent": true
+     },
+     "msert": {
+      "at": "2026-11-07T07:20:00.000Z",
+      "days": 1,
+      "threats": 0,
+      "names": [],
+      "recent": true
+     },
+     "avastReport": {
+      "name": "full virus scan",
+      "at": "2026-11-07T06:31:10.000Z",
+      "days": 1,
+      "infected": 0,
+      "files": 740330,
+      "recent": true
+     },
+     "attention": []
+    },
+    "scanCheck": null
+   },
+   {
+    "id": "ep-05",
+    "rawName": "(HLD)Dr Lee Laptop (7712)",
+    "name": "Dr Lee Laptop",
+    "host": "HLD-LEE-LAPTOP",
+    "installed": [
+     {
+      "name": "Google Chrome 130.0.6723.92",
+      "severity": "Critical"
+     },
+     {
+      "name": "Microsoft Edge 130.0.2849.68",
+      "severity": "Important"
+     }
+    ],
+    "installCount": 2,
+    "failedUpdates": [],
+    "user": "HLD\\dlee",
+    "os": "Windows 11 Pro",
+    "lastSeen": "2026-11-07T04:11:29.000Z",
+    "daysSilent": 1,
+    "lastBoot": "2026-11-07T05:50:00.000Z",
+    "rebootRequired": true,
+    "runResults": [
+     {
+      "date": "2026-11-06",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       },
+       {
+        "name": "Microsoft Edge 130.0.2849.68",
+        "severity": "Important"
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     }
+    ],
+    "latest": {
+     "date": "2026-11-06",
+     "status": "Success",
+     "description": "Completed.",
+     "installed": [
+      {
+       "name": "Google Chrome 130.0.6723.92",
+       "severity": "Critical"
+      },
+      {
+       "name": "Microsoft Edge 130.0.2849.68",
+       "severity": "Important"
+      }
+     ],
+     "failed": [],
+     "failedUpdates": [],
+     "failedUnnamed": 0
+    },
+    "okRuns": 1,
+    "reboot": {
+     "status": "Success",
+     "description": "Completed."
+    },
+    "pending": 1,
+    "pendingSecurity": 0,
+    "overdue": [],
+    "missing": [
+     {
+      "name": "Notepad++ 8.7.1",
+      "kb": null,
+      "update_type": "Third party",
+      "severity": "Moderate",
+      "approval_status": "Approved",
+      "release_date": "2026-11-02",
+      "sla_status": "On time",
+      "sla_deadline": "2026-11-16"
+     }
+    ],
+    "cveTotal": 148,
+    "cveCritical": 5,
+    "cveHigh": 16,
+    "topCves": [
+     {
+      "cve_id": "CVE-2026-10001",
+      "cvss": 9.8,
+      "product": "Google Chrome",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10022",
+      "cvss": 9.1,
+      "product": "Zoom Workplace",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10333",
+      "cvss": 7.5,
+      "product": "Microsoft Windows",
+      "remediation_status": "No fix yet",
+      "kev": "No"
+     }
+    ],
+    "status": "Protected",
+    "tone": "good",
+    "unusedLabel": false,
+    "scan": {
+     "checkedAt": "2026-11-07T07:30:00.000Z",
+     "avast": {
+      "on": true,
+      "current": true
+     },
+     "mb": {
+      "installed": true,
+      "last": {
+       "at": "2026-11-07T06:30:00.000Z",
+       "result": "completed",
+       "threats": 1,
+       "kind": "",
+       "days": 1
+      },
+      "recent": true
+     },
+     "msert": {
+      "at": "2026-11-07T07:20:00.000Z",
+      "days": 1,
+      "threats": 1,
+      "names": [
+       "VirTool:Win32/DefenderTamperingRestore"
+      ],
+      "recent": true
+     },
+     "avastReport": {
+      "name": "full virus scan",
+      "at": "2026-11-07T06:31:10.000Z",
+      "days": 1,
+      "infected": 0,
+      "files": 740330,
+      "recent": true
+     },
+     "attention": [
+      "Microsoft Safety Scanner found 1 threat (VirTool:Win32/DefenderTamperingRestore).",
+      "Malwarebytes found 1 threat in its last scan."
+     ]
+    },
+    "scanCheck": null
+   },
+   {
+    "id": "ep-01",
+    "rawName": "(HLD)FRONT DESK (1042)",
+    "name": "Front Desk",
+    "host": "HLD-FRONTDESK",
+    "installed": [
+     {
+      "name": "Google Chrome 130.0.6723.92",
+      "severity": "Critical"
+     },
+     {
+      "name": "Microsoft Edge 130.0.2849.68",
+      "severity": "Important"
+     }
+    ],
+    "installCount": 2,
+    "failedUpdates": [],
+    "user": "HLD\\frontdesk",
+    "os": "Windows 11 Pro",
+    "lastSeen": "2026-11-07T04:11:29.000Z",
+    "daysSilent": 1,
+    "lastBoot": "2026-11-07T05:50:00.000Z",
+    "rebootRequired": false,
+    "runResults": [
+     {
+      "date": "2026-11-06",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       },
+       {
+        "name": "Microsoft Edge 130.0.2849.68",
+        "severity": "Important"
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     }
+    ],
+    "latest": {
+     "date": "2026-11-06",
+     "status": "Success",
+     "description": "Completed.",
+     "installed": [
+      {
+       "name": "Google Chrome 130.0.6723.92",
+       "severity": "Critical"
+      },
+      {
+       "name": "Microsoft Edge 130.0.2849.68",
+       "severity": "Important"
+      }
+     ],
+     "failed": [],
+     "failedUpdates": [],
+     "failedUnnamed": 0
+    },
+    "okRuns": 1,
+    "reboot": {
+     "status": "Success",
+     "description": "Completed."
+    },
+    "pending": 0,
+    "pendingSecurity": 0,
+    "overdue": [],
+    "missing": [],
+    "cveTotal": 120,
+    "cveCritical": 4,
+    "cveHigh": 12,
+    "topCves": [
+     {
+      "cve_id": "CVE-2026-10001",
+      "cvss": 9.8,
+      "product": "Google Chrome",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10022",
+      "cvss": 9.1,
+      "product": "Zoom Workplace",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10333",
+      "cvss": 7.5,
+      "product": "Microsoft Windows",
+      "remediation_status": "No fix yet",
+      "kev": "No"
+     }
+    ],
+    "status": "Protected",
+    "tone": "good",
+    "unusedLabel": false,
+    "scan": {
+     "checkedAt": "2026-11-07T07:30:00.000Z",
+     "avast": {
+      "on": true,
+      "current": true
+     },
+     "mb": {
+      "installed": true,
+      "last": {
+       "at": "2026-10-14T11:00:05.000Z",
+       "result": "completed",
+       "threats": 0,
+       "kind": "scheduledScan",
+       "days": 25
+      },
+      "recent": true
+     },
+     "msert": {
+      "at": "2026-11-07T07:20:00.000Z",
+      "days": 1,
+      "threats": 1,
+      "names": [
+       "VirTool:Win32/DefenderTamperingRestore"
+      ],
+      "recent": true
+     },
+     "avastReport": {
+      "name": "full virus scan",
+      "at": "2026-11-07T06:31:10.000Z",
+      "days": 1,
+      "infected": 0,
+      "files": 740330,
+      "recent": true
+     },
+     "attention": [
+      "Microsoft Safety Scanner found 1 threat (VirTool:Win32/DefenderTamperingRestore)."
+     ]
+    },
+    "scanCheck": null
+   },
+   {
+    "id": "ep-02",
+    "rawName": "(HLD)Office Manager (2231)",
+    "name": "Office Manager",
+    "host": "HLD-PC-OFFICE",
+    "installed": [],
+    "installCount": 0,
+    "failedUpdates": [],
+    "user": "HLD\\omgr",
+    "os": "Windows 11 Pro",
+    "lastSeen": "2026-10-28T04:11:29.000Z",
+    "daysSilent": 11,
+    "lastBoot": "2026-11-07T05:50:00.000Z",
+    "rebootRequired": false,
+    "runResults": [
+     {
+      "date": "2026-11-06",
+      "status": "No result",
+      "description": "Device did not report for this run",
+      "installed": [],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     }
+    ],
+    "latest": {
+     "date": "2026-11-06",
+     "status": "No result",
+     "description": "Device did not report for this run",
+     "installed": [],
+     "failed": [],
+     "failedUpdates": [],
+     "failedUnnamed": 0
+    },
+    "okRuns": 0,
+    "reboot": null,
+    "pending": 1,
+    "pendingSecurity": 0,
+    "overdue": [],
+    "missing": [
+     {
+      "name": "Notepad++ 8.7.1",
+      "kb": null,
+      "update_type": "Third party",
+      "severity": "Moderate",
+      "approval_status": "Approved",
+      "release_date": "2026-11-02",
+      "sla_status": "On time",
+      "sla_deadline": "2026-11-16"
+     }
+    ],
+    "cveTotal": 127,
+    "cveCritical": 5,
+    "cveHigh": 13,
+    "topCves": [
+     {
+      "cve_id": "CVE-2026-10001",
+      "cvss": 9.8,
+      "product": "Google Chrome",
+      "remediation_status": "Update available",
+      "kev": "Yes"
+     },
+     {
+      "cve_id": "CVE-2026-10022",
+      "cvss": 9.1,
+      "product": "Adobe Acrobat Reader DC",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10333",
+      "cvss": 7.5,
+      "product": "Microsoft Windows",
+      "remediation_status": "No fix yet",
+      "kev": "No"
+     }
+    ],
+    "status": "Offline",
+    "tone": "bad",
+    "unusedLabel": false,
+    "scan": null,
+    "scanCheck": null
+   },
+   {
+    "id": "ep-07",
+    "rawName": "(HLD)UNUSED SPARE (9001)",
+    "name": "Unused Spare",
+    "host": "HLD-SPARE-01",
+    "installed": [],
+    "installCount": 0,
+    "failedUpdates": [],
+    "user": "",
+    "os": "Windows 10 Pro",
+    "lastSeen": "2026-11-07T04:11:29.000Z",
+    "daysSilent": 1,
+    "lastBoot": "2026-11-07T05:50:00.000Z",
+    "rebootRequired": false,
+    "runResults": [
+     {
+      "date": "2026-11-06",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     }
+    ],
+    "latest": {
+     "date": "2026-11-06",
+     "status": "Success",
+     "description": "Completed.",
+     "installed": [],
+     "failed": [],
+     "failedUpdates": [],
+     "failedUnnamed": 0
+    },
+    "okRuns": 1,
+    "reboot": {
+     "status": "Success",
+     "description": "Completed."
+    },
+    "pending": 0,
+    "pendingSecurity": 0,
+    "overdue": [],
+    "missing": [],
+    "cveTotal": 3,
+    "cveCritical": 4,
+    "cveHigh": 18,
+    "topCves": [
+     {
+      "cve_id": "CVE-2026-10001",
+      "cvss": 9.8,
+      "product": "Google Chrome",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10022",
+      "cvss": 9.1,
+      "product": "Zoom Workplace",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10333",
+      "cvss": 7.5,
+      "product": "Microsoft Windows",
+      "remediation_status": "No fix yet",
+      "kev": "No"
+     }
+    ],
+    "status": "Protected",
+    "tone": "good",
+    "unusedLabel": true,
+    "scan": null,
+    "scanCheck": null
+   },
+   {
+    "id": "ep-04",
+    "rawName": "(HLD)XRAY ROOM (6001)",
+    "name": "Xray Room",
+    "host": "HLD-XRAY-ROOM",
+    "installed": [
+     {
+      "name": "Google Chrome 130.0.6723.92",
+      "severity": "Critical"
+     }
+    ],
+    "installCount": 1,
+    "failedUpdates": [],
+    "user": "HLD\\xray",
+    "os": "Windows 11 Pro",
+    "lastSeen": "2026-11-07T04:11:29.000Z",
+    "daysSilent": 1,
+    "lastBoot": "2026-11-07T05:50:00.000Z",
+    "rebootRequired": false,
+    "runResults": [
+     {
+      "date": "2026-11-06",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     }
+    ],
+    "latest": {
+     "date": "2026-11-06",
+     "status": "Success",
+     "description": "Completed.",
+     "installed": [
+      {
+       "name": "Google Chrome 130.0.6723.92",
+       "severity": "Critical"
+      }
+     ],
+     "failed": [],
+     "failedUpdates": [],
+     "failedUnnamed": 0
+    },
+    "okRuns": 1,
+    "reboot": {
+     "status": "Error",
+     "description": "Restart was blocked by an open application."
+    },
+    "pending": 0,
+    "pendingSecurity": 0,
+    "overdue": [],
+    "missing": [],
+    "cveTotal": 141,
+    "cveCritical": 19,
+    "cveHigh": 15,
+    "topCves": [
+     {
+      "cve_id": "CVE-2026-10001",
+      "cvss": 9.8,
+      "product": "Google Chrome",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10022",
+      "cvss": 9.1,
+      "product": "Adobe Acrobat Reader DC",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10333",
+      "cvss": 7.5,
+      "product": "Microsoft Windows",
+      "remediation_status": "No fix yet",
+      "kev": "No"
+     }
+    ],
+    "status": "Protected",
+    "tone": "good",
+    "unusedLabel": false,
+    "scan": {
+     "checkedAt": "2026-11-07T07:30:00.000Z",
+     "avast": {
+      "on": true,
+      "current": false
+     },
+     "mb": {
+      "installed": true,
+      "last": {
+       "at": "2026-10-14T11:00:05.000Z",
+       "result": "completed",
+       "threats": 0,
+       "kind": "scheduledScan",
+       "days": 25
+      },
+      "recent": true
+     },
+     "msert": {
+      "at": "2026-11-07T07:20:00.000Z",
+      "days": 1,
+      "threats": 0,
+      "names": [],
+      "recent": true
+     },
+     "avastReport": {
+      "name": "full virus scan",
+      "at": "2026-11-07T06:31:10.000Z",
+      "days": 1,
+      "infected": 0,
+      "files": 740330,
+      "recent": true
+     },
+     "attention": [
+      "Avast virus definitions are out of date."
+     ]
+    },
+    "scanCheck": null
+   }
+  ],
+  "kpi": {
+   "n": 8,
+   "patched": 5,
+   "rebooted": 5,
+   "attention": 3,
+   "critical": 54,
+   "high": 124,
+   "pending": 7,
+   "monthRate": 63,
+   "perfectDevices": 5,
+   "runs": 1,
+   "typicalCritical": 5,
+   "typicalHigh": 16,
+   "installs": 7
+  },
+  "weeks": [
+   {
+    "date": "2026-11-06T12:00:00.000Z",
+    "ok": 5,
+    "total": 8,
+    "pct": 63
+   }
+  ],
+  "riskyApps": [
+   {
+    "app": "Google Chrome",
+    "devices": 8
+   },
+   {
+    "app": "Adobe Acrobat Reader DC",
+    "devices": 4
+   },
+   {
+    "app": "Zoom Workplace",
+    "devices": 4
+   }
+  ],
+  "actions": [
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Billing",
+    "text": "Patch run failed: Microsoft 365 Apps for business (Version 2410) (Failed to install Microsoft 365 Apps for business (Version 2410). Install error 0x80070643)."
+   },
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Consult",
+    "text": "Patch run failed: Device did not report for this run"
+   },
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Office Manager",
+    "text": "Not seen for 11 days. Check power, network, or agent."
+   },
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Office Manager",
+    "text": "Patch run failed: Device did not report for this run"
+   },
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Xray Room",
+    "text": "Restart failed: Restart was blocked by an open application."
+   },
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Billing",
+    "text": "Microsoft Safety Scanner found 1 threat (VirTool:Win32/DefenderTamperingRestore)."
+   },
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Dr Lee Laptop",
+    "text": "Microsoft Safety Scanner found 1 threat (VirTool:Win32/DefenderTamperingRestore)."
+   },
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Dr Lee Laptop",
+    "text": "Malwarebytes found 1 threat in its last scan."
+   },
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Front Desk",
+    "text": "Microsoft Safety Scanner found 1 threat (VirTool:Win32/DefenderTamperingRestore)."
+   },
+   {
+    "tone": "warn",
+    "device": "Billing",
+    "text": "1 update(s) past SLA: VLC media player 3.0.21 (due 2026-10-15)."
+   },
+   {
+    "tone": "warn",
+    "device": "Consult",
+    "text": "1 update(s) past SLA: VLC media player 3.0.21 (due 2026-10-15)."
+   },
+   {
+    "tone": "warn",
+    "device": "Dr Lee Laptop",
+    "text": "Reboot still required."
+   },
+   {
+    "tone": "warn",
+    "device": "Xray Room",
+    "text": "19 critical CVEs vs about 5 on peers, worst in Google Chrome (CVSS 9.8)."
+   },
+   {
+    "tone": "warn",
+    "device": "Xray Room",
+    "text": "Avast virus definitions are out of date."
+   },
+   {
+    "tone": "info",
+    "device": "Unused Spare",
+    "text": "Labeled unused but still enrolled and patched. Confirm it should stay in service and billing."
+   },
+   {
+    "tone": "info",
+    "device": "Unused Spare",
+    "text": "Only 3 CVEs vs about 141 on similar machines. The vulnerability scan may be incomplete."
+   }
+  ],
+  "failures": [
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Billing",
+    "text": "Patch run failed: Microsoft 365 Apps for business (Version 2410) (Failed to install Microsoft 365 Apps for business (Version 2410). Install error 0x80070643)."
+   },
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Consult",
+    "text": "Patch run failed: Device did not report for this run"
+   },
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Office Manager",
+    "text": "Not seen for 11 days. Check power, network, or agent."
+   },
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Office Manager",
+    "text": "Patch run failed: Device did not report for this run"
+   },
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Xray Room",
+    "text": "Restart failed: Restart was blocked by an open application."
+   },
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Billing",
+    "text": "Microsoft Safety Scanner found 1 threat (VirTool:Win32/DefenderTamperingRestore)."
+   },
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Dr Lee Laptop",
+    "text": "Microsoft Safety Scanner found 1 threat (VirTool:Win32/DefenderTamperingRestore)."
+   },
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Dr Lee Laptop",
+    "text": "Malwarebytes found 1 threat in its last scan."
+   },
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Front Desk",
+    "text": "Microsoft Safety Scanner found 1 threat (VirTool:Win32/DefenderTamperingRestore)."
+   }
+  ],
+  "scans": {
+   "computers": 8,
+   "checked": 6,
+   "avastOk": 5,
+   "mbRecent": 6,
+   "msRecent": 6,
+   "avScanRecent": 6,
+   "threats": 4,
+   "attention": 4,
+   "run": {
+    "id": "demo",
+    "date": "2026-11-06"
+   }
+  },
+  "unifi": null
+ },
+ "monthly": {
+  "client": {
+   "name": "Harbor Light Dental",
+   "group": "DEMO"
+  },
+  "period": "monthly",
+  "periodLabel": "Monthly",
+  "periodStart": "2026-10-01T12:00:00.000Z",
+  "periodEnd": "2026-10-31T12:00:00.000Z",
+  "month": "2026-10",
+  "asOf": "2026-11-01T20:05:00.000Z",
+  "latestRunDate": "2026-10-30T12:00:00.000Z",
+  "nextWindow": "2026-11-06T20:05:00.000Z",
+  "rows": [
+   {
+    "id": "ep-08",
+    "rawName": "(HLD)BACK OFFICE (9100)",
+    "name": "Back Office",
+    "host": "HLD-BACKOFFICE",
+    "installed": [
+     {
+      "name": "Google Chrome",
+      "severity": "Critical",
+      "count": 4
+     },
+     {
+      "name": "Microsoft Edge",
+      "severity": "Important",
+      "count": 2
+     },
+     {
+      "name": "Mozilla Firefox",
+      "severity": null,
+      "count": 1
+     }
+    ],
+    "installCount": 7,
+    "failedUpdates": [],
+    "user": "HLD\\backoffice",
+    "os": "Windows 11 Pro",
+    "lastSeen": "2026-11-07T04:11:29.000Z",
+    "daysSilent": -6,
+    "lastBoot": "2026-11-07T05:50:00.000Z",
+    "rebootRequired": false,
+    "runResults": [
+     {
+      "date": "2026-10-02",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-09",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-16",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-23",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       },
+       {
+        "name": "Microsoft Edge 130.0.2849.68",
+        "severity": "Important"
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-30",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       },
+       {
+        "name": "Microsoft Edge 130.0.2849.68",
+        "severity": "Important"
+       },
+       {
+        "name": "Mozilla Firefox 132.0.1",
+        "severity": null
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     }
+    ],
+    "latest": {
+     "date": "2026-10-30",
+     "status": "Success",
+     "description": "Completed.",
+     "installed": [
+      {
+       "name": "Google Chrome 130.0.6723.92",
+       "severity": "Critical"
+      },
+      {
+       "name": "Microsoft Edge 130.0.2849.68",
+       "severity": "Important"
+      },
+      {
+       "name": "Mozilla Firefox 132.0.1",
+       "severity": null
+      }
+     ],
+     "failed": [],
+     "failedUpdates": [],
+     "failedUnnamed": 0
+    },
+    "okRuns": 5,
+    "reboot": {
+     "status": "Success",
+     "description": "Completed."
+    },
+    "pending": 1,
+    "pendingSecurity": 0,
+    "overdue": [],
+    "missing": [
+     {
+      "name": "Notepad++ 8.7.1",
+      "kb": null,
+      "update_type": "Third party",
+      "severity": "Moderate",
+      "approval_status": "Approved",
+      "release_date": "2026-11-02",
+      "sla_status": "On time",
+      "sla_deadline": "2026-11-16"
+     }
+    ],
+    "cveTotal": 169,
+    "cveCritical": 5,
+    "cveHigh": 19,
+    "topCves": [
+     {
+      "cve_id": "CVE-2026-10001",
+      "cvss": 9.8,
+      "product": "Google Chrome",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10022",
+      "cvss": 9.1,
+      "product": "Adobe Acrobat Reader DC",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10333",
+      "cvss": 7.5,
+      "product": "Microsoft Windows",
+      "remediation_status": "No fix yet",
+      "kev": "No"
+     }
+    ],
+    "status": "Protected",
+    "tone": "good",
+    "unusedLabel": false,
+    "scan": {
+     "checkedAt": "2026-11-07T07:30:00.000Z",
+     "avast": {
+      "on": true,
+      "current": true
+     },
+     "mb": {
+      "installed": true,
+      "last": {
+       "at": "2026-10-14T11:00:05.000Z",
+       "result": "completed",
+       "threats": 0,
+       "kind": "scheduledScan",
+       "days": 18
+      },
+      "recent": true
+     },
+     "msert": null,
+     "avastReport": null,
+     "attention": [
+      "No Avast scan report yet.",
+      "No Microsoft scan yet."
+     ]
+    },
+    "scanCheck": null
+   },
+   {
+    "id": "ep-03",
+    "rawName": "(HLD)BILLING (5120)",
+    "name": "Billing",
+    "host": "HLD-BILLING-01",
+    "installed": [
+     {
+      "name": "Google Chrome",
+      "severity": "Critical",
+      "count": 3
+     },
+     {
+      "name": "Microsoft Edge",
+      "severity": "Important",
+      "count": 2
+     },
+     {
+      "name": "Mozilla Firefox",
+      "severity": null,
+      "count": 1
+     },
+     {
+      "name": "Zoom Workplace",
+      "severity": null,
+      "count": 1
+     }
+    ],
+    "installCount": 7,
+    "failedUpdates": [
+     {
+      "name": "Microsoft 365 Apps for business",
+      "reason": "Failed to install Microsoft 365 Apps for business (Version 2410). Install error 0x80070643."
+     }
+    ],
+    "user": "HLD\\billing",
+    "os": "Windows 10 Pro",
+    "lastSeen": "2026-11-07T04:11:29.000Z",
+    "daysSilent": -6,
+    "lastBoot": "2026-11-07T05:50:00.000Z",
+    "rebootRequired": false,
+    "runResults": [
+     {
+      "date": "2026-10-02",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-09",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       },
+       {
+        "name": "Microsoft Edge 130.0.2849.68",
+        "severity": "Important"
+       },
+       {
+        "name": "Mozilla Firefox 132.0.1",
+        "severity": null
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-16",
+      "status": "Error",
+      "description": "The action completed with 1 error(s).",
+      "installed": [
+       {
+        "name": "Zoom Workplace 6.2.6",
+        "severity": null
+       }
+      ],
+      "failed": [
+       "Install failed for Microsoft 365 Apps for business (Version 2410): Install error 0x80070643."
+      ],
+      "failedUpdates": [
+       {
+        "name": "Microsoft 365 Apps for business (Version 2410)",
+        "reason": "Failed to install Microsoft 365 Apps for business (Version 2410). Install error 0x80070643."
+       }
+      ],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-23",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-30",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       },
+       {
+        "name": "Microsoft Edge 130.0.2849.68",
+        "severity": "Important"
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     }
+    ],
+    "latest": {
+     "date": "2026-10-30",
+     "status": "Success",
+     "description": "Completed.",
+     "installed": [
+      {
+       "name": "Google Chrome 130.0.6723.92",
+       "severity": "Critical"
+      },
+      {
+       "name": "Microsoft Edge 130.0.2849.68",
+       "severity": "Important"
+      }
+     ],
+     "failed": [],
+     "failedUpdates": [],
+     "failedUnnamed": 0
+    },
+    "okRuns": 4,
+    "reboot": {
+     "status": "Success",
+     "description": "Completed."
+    },
+    "pending": 2,
+    "pendingSecurity": 1,
+    "overdue": [
+     {
+      "name": "VLC media player 3.0.21",
+      "kb": null,
+      "update_type": "Security Updates",
+      "severity": "Critical",
+      "approval_status": "Approved",
+      "release_date": "2026-10-01",
+      "sla_status": "Overdue",
+      "sla_deadline": "2026-10-15"
+     }
+    ],
+    "missing": [
+     {
+      "name": "Notepad++ 8.7.1",
+      "kb": null,
+      "update_type": "Third party",
+      "severity": "Moderate",
+      "approval_status": "Approved",
+      "release_date": "2026-11-02",
+      "sla_status": "On time",
+      "sla_deadline": "2026-11-16"
+     },
+     {
+      "name": "VLC media player 3.0.21",
+      "kb": null,
+      "update_type": "Security Updates",
+      "severity": "Critical",
+      "approval_status": "Approved",
+      "release_date": "2026-10-01",
+      "sla_status": "Overdue",
+      "sla_deadline": "2026-10-15"
+     }
+    ],
+    "cveTotal": 134,
+    "cveCritical": 6,
+    "cveHigh": 14,
+    "topCves": [
+     {
+      "cve_id": "CVE-2026-10001",
+      "cvss": 9.8,
+      "product": "Google Chrome",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10022",
+      "cvss": 9.1,
+      "product": "Zoom Workplace",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10333",
+      "cvss": 7.5,
+      "product": "Microsoft Windows",
+      "remediation_status": "No fix yet",
+      "kev": "No"
+     }
+    ],
+    "status": "Protected",
+    "tone": "good",
+    "unusedLabel": false,
+    "scan": {
+     "checkedAt": "2026-11-07T07:30:00.000Z",
+     "avast": {
+      "on": true,
+      "current": true
+     },
+     "mb": {
+      "installed": true,
+      "last": {
+       "at": "2026-10-14T11:00:05.000Z",
+       "result": "completed",
+       "threats": 0,
+       "kind": "scheduledScan",
+       "days": 18
+      },
+      "recent": true
+     },
+     "msert": null,
+     "avastReport": null,
+     "attention": [
+      "No Avast scan report yet.",
+      "No Microsoft scan yet."
+     ]
+    },
+    "scanCheck": null
+   },
+   {
+    "id": "ep-06",
+    "rawName": "(HLD)CONSULT (8120)",
+    "name": "Consult",
+    "host": "Consult",
+    "installed": [
+     {
+      "name": "Google Chrome",
+      "severity": "Critical",
+      "count": 4
+     },
+     {
+      "name": "Microsoft Edge",
+      "severity": "Important",
+      "count": 4
+     },
+     {
+      "name": "Mozilla Firefox",
+      "severity": null,
+      "count": 2
+     }
+    ],
+    "installCount": 10,
+    "failedUpdates": [
+     {
+      "name": "Microsoft 365 Apps for business",
+      "reason": "Failed to install Microsoft 365 Apps for business (Version 2410). Install error 0x80070643."
+     }
+    ],
+    "user": "HLD\\consult",
+    "os": "Windows 11 Pro",
+    "lastSeen": "2026-11-07T04:11:29.000Z",
+    "daysSilent": -6,
+    "lastBoot": "2026-11-07T05:50:00.000Z",
+    "rebootRequired": false,
+    "runResults": [
+     {
+      "date": "2026-10-02",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       },
+       {
+        "name": "Microsoft Edge 130.0.2849.68",
+        "severity": "Important"
+       },
+       {
+        "name": "Mozilla Firefox 132.0.1",
+        "severity": null
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-09",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       },
+       {
+        "name": "Microsoft Edge 130.0.2849.68",
+        "severity": "Important"
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-16",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       },
+       {
+        "name": "Microsoft Edge 130.0.2849.68",
+        "severity": "Important"
+       },
+       {
+        "name": "Mozilla Firefox 132.0.1",
+        "severity": null
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-23",
+      "status": "Error",
+      "description": "The action completed with 1 error(s).",
+      "installed": [
+       {
+        "name": "Microsoft Edge 130.0.2849.68",
+        "severity": "Important"
+       }
+      ],
+      "failed": [
+       "Install failed for Microsoft 365 Apps for business (Version 2410): Install error 0x80070643."
+      ],
+      "failedUpdates": [
+       {
+        "name": "Microsoft 365 Apps for business (Version 2410)",
+        "reason": "Failed to install Microsoft 365 Apps for business (Version 2410). Install error 0x80070643."
+       }
+      ],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-30",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     }
+    ],
+    "latest": {
+     "date": "2026-10-30",
+     "status": "Success",
+     "description": "Completed.",
+     "installed": [
+      {
+       "name": "Google Chrome 130.0.6723.92",
+       "severity": "Critical"
+      }
+     ],
+     "failed": [],
+     "failedUpdates": [],
+     "failedUnnamed": 0
+    },
+    "okRuns": 4,
+    "reboot": {
+     "status": "Success",
+     "description": "Completed."
+    },
+    "pending": 2,
+    "pendingSecurity": 1,
+    "overdue": [
+     {
+      "name": "VLC media player 3.0.21",
+      "kb": null,
+      "update_type": "Security Updates",
+      "severity": "Critical",
+      "approval_status": "Approved",
+      "release_date": "2026-10-01",
+      "sla_status": "Overdue",
+      "sla_deadline": "2026-10-15"
+     }
+    ],
+    "missing": [
+     {
+      "name": "Notepad++ 8.7.1",
+      "kb": null,
+      "update_type": "Third party",
+      "severity": "Moderate",
+      "approval_status": "Approved",
+      "release_date": "2026-11-02",
+      "sla_status": "On time",
+      "sla_deadline": "2026-11-16"
+     },
+     {
+      "name": "VLC media player 3.0.21",
+      "kb": null,
+      "update_type": "Security Updates",
+      "severity": "Critical",
+      "approval_status": "Approved",
+      "release_date": "2026-10-01",
+      "sla_status": "Overdue",
+      "sla_deadline": "2026-10-15"
+     }
+    ],
+    "cveTotal": 155,
+    "cveCritical": 6,
+    "cveHigh": 17,
+    "topCves": [
+     {
+      "cve_id": "CVE-2026-10001",
+      "cvss": 9.8,
+      "product": "Google Chrome",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10022",
+      "cvss": 9.1,
+      "product": "Adobe Acrobat Reader DC",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10333",
+      "cvss": 7.5,
+      "product": "Microsoft Windows",
+      "remediation_status": "No fix yet",
+      "kev": "No"
+     }
+    ],
+    "status": "Protected",
+    "tone": "good",
+    "unusedLabel": false,
+    "scan": {
+     "checkedAt": "2026-11-07T07:30:00.000Z",
+     "avast": {
+      "on": true,
+      "current": true
+     },
+     "mb": {
+      "installed": true,
+      "last": {
+       "at": "2026-10-14T11:00:05.000Z",
+       "result": "completed",
+       "threats": 0,
+       "kind": "scheduledScan",
+       "days": 18
+      },
+      "recent": true
+     },
+     "msert": null,
+     "avastReport": null,
+     "attention": [
+      "No Avast scan report yet.",
+      "No Microsoft scan yet."
+     ]
+    },
+    "scanCheck": null
+   },
+   {
+    "id": "ep-05",
+    "rawName": "(HLD)Dr Lee Laptop (7712)",
+    "name": "Dr Lee Laptop",
+    "host": "HLD-LEE-LAPTOP",
+    "installed": [
+     {
+      "name": "Google Chrome",
+      "severity": "Critical",
+      "count": 4
+     },
+     {
+      "name": "Microsoft Edge",
+      "severity": "Important",
+      "count": 3
+     },
+     {
+      "name": "Mozilla Firefox",
+      "severity": null,
+      "count": 1
+     }
+    ],
+    "installCount": 8,
+    "failedUpdates": [],
+    "user": "HLD\\dlee",
+    "os": "Windows 11 Pro",
+    "lastSeen": "2026-11-07T04:11:29.000Z",
+    "daysSilent": -6,
+    "lastBoot": "2026-11-07T05:50:00.000Z",
+    "rebootRequired": true,
+    "runResults": [
+     {
+      "date": "2026-10-02",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       },
+       {
+        "name": "Microsoft Edge 130.0.2849.68",
+        "severity": "Important"
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-09",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-16",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       },
+       {
+        "name": "Microsoft Edge 130.0.2849.68",
+        "severity": "Important"
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-23",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       },
+       {
+        "name": "Microsoft Edge 130.0.2849.68",
+        "severity": "Important"
+       },
+       {
+        "name": "Mozilla Firefox 132.0.1",
+        "severity": null
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-30",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     }
+    ],
+    "latest": {
+     "date": "2026-10-30",
+     "status": "Success",
+     "description": "Completed.",
+     "installed": [],
+     "failed": [],
+     "failedUpdates": [],
+     "failedUnnamed": 0
+    },
+    "okRuns": 5,
+    "reboot": {
+     "status": "Success",
+     "description": "Completed."
+    },
+    "pending": 1,
+    "pendingSecurity": 0,
+    "overdue": [],
+    "missing": [
+     {
+      "name": "Notepad++ 8.7.1",
+      "kb": null,
+      "update_type": "Third party",
+      "severity": "Moderate",
+      "approval_status": "Approved",
+      "release_date": "2026-11-02",
+      "sla_status": "On time",
+      "sla_deadline": "2026-11-16"
+     }
+    ],
+    "cveTotal": 148,
+    "cveCritical": 5,
+    "cveHigh": 16,
+    "topCves": [
+     {
+      "cve_id": "CVE-2026-10001",
+      "cvss": 9.8,
+      "product": "Google Chrome",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10022",
+      "cvss": 9.1,
+      "product": "Zoom Workplace",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10333",
+      "cvss": 7.5,
+      "product": "Microsoft Windows",
+      "remediation_status": "No fix yet",
+      "kev": "No"
+     }
+    ],
+    "status": "Protected",
+    "tone": "good",
+    "unusedLabel": false,
+    "scan": {
+     "checkedAt": "2026-11-07T07:30:00.000Z",
+     "avast": {
+      "on": true,
+      "current": true
+     },
+     "mb": {
+      "installed": true,
+      "last": null,
+      "recent": false
+     },
+     "msert": null,
+     "avastReport": null,
+     "attention": [
+      "Malwarebytes has no saved scans.",
+      "No Avast scan report yet.",
+      "No Microsoft scan yet."
+     ]
+    },
+    "scanCheck": null
+   },
+   {
+    "id": "ep-01",
+    "rawName": "(HLD)FRONT DESK (1042)",
+    "name": "Front Desk",
+    "host": "HLD-FRONTDESK",
+    "installed": [
+     {
+      "name": "Google Chrome",
+      "severity": "Critical",
+      "count": 4
+     },
+     {
+      "name": "Microsoft Edge",
+      "severity": "Important",
+      "count": 3
+     },
+     {
+      "name": "Mozilla Firefox",
+      "severity": null,
+      "count": 1
+     }
+    ],
+    "installCount": 8,
+    "failedUpdates": [],
+    "user": "HLD\\frontdesk",
+    "os": "Windows 11 Pro",
+    "lastSeen": "2026-11-07T04:11:29.000Z",
+    "daysSilent": -6,
+    "lastBoot": "2026-11-07T05:50:00.000Z",
+    "rebootRequired": false,
+    "runResults": [
+     {
+      "date": "2026-10-02",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       },
+       {
+        "name": "Microsoft Edge 130.0.2849.68",
+        "severity": "Important"
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-09",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-16",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       },
+       {
+        "name": "Microsoft Edge 130.0.2849.68",
+        "severity": "Important"
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-23",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       },
+       {
+        "name": "Microsoft Edge 130.0.2849.68",
+        "severity": "Important"
+       },
+       {
+        "name": "Mozilla Firefox 132.0.1",
+        "severity": null
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-30",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     }
+    ],
+    "latest": {
+     "date": "2026-10-30",
+     "status": "Success",
+     "description": "Completed.",
+     "installed": [],
+     "failed": [],
+     "failedUpdates": [],
+     "failedUnnamed": 0
+    },
+    "okRuns": 5,
+    "reboot": {
+     "status": "Success",
+     "description": "Completed."
+    },
+    "pending": 0,
+    "pendingSecurity": 0,
+    "overdue": [],
+    "missing": [],
+    "cveTotal": 120,
+    "cveCritical": 4,
+    "cveHigh": 12,
+    "topCves": [
+     {
+      "cve_id": "CVE-2026-10001",
+      "cvss": 9.8,
+      "product": "Google Chrome",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10022",
+      "cvss": 9.1,
+      "product": "Zoom Workplace",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10333",
+      "cvss": 7.5,
+      "product": "Microsoft Windows",
+      "remediation_status": "No fix yet",
+      "kev": "No"
+     }
+    ],
+    "status": "Protected",
+    "tone": "good",
+    "unusedLabel": false,
+    "scan": {
+     "checkedAt": "2026-11-07T07:30:00.000Z",
+     "avast": {
+      "on": true,
+      "current": true
+     },
+     "mb": {
+      "installed": true,
+      "last": {
+       "at": "2026-10-14T11:00:05.000Z",
+       "result": "completed",
+       "threats": 0,
+       "kind": "scheduledScan",
+       "days": 18
+      },
+      "recent": true
+     },
+     "msert": null,
+     "avastReport": null,
+     "attention": [
+      "No Avast scan report yet.",
+      "No Microsoft scan yet."
+     ]
+    },
+    "scanCheck": null
+   },
+   {
+    "id": "ep-02",
+    "rawName": "(HLD)Office Manager (2231)",
+    "name": "Office Manager",
+    "host": "HLD-PC-OFFICE",
+    "installed": [
+     {
+      "name": "Google Chrome",
+      "severity": "Critical",
+      "count": 3
+     },
+     {
+      "name": "Microsoft Edge",
+      "severity": "Important",
+      "count": 3
+     },
+     {
+      "name": "Mozilla Firefox",
+      "severity": null,
+      "count": 2
+     }
+    ],
+    "installCount": 8,
+    "failedUpdates": [],
+    "user": "HLD\\omgr",
+    "os": "Windows 11 Pro",
+    "lastSeen": "2026-10-28T04:11:29.000Z",
+    "daysSilent": 4,
+    "lastBoot": "2026-11-07T05:50:00.000Z",
+    "rebootRequired": false,
+    "runResults": [
+     {
+      "date": "2026-10-02",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       },
+       {
+        "name": "Microsoft Edge 130.0.2849.68",
+        "severity": "Important"
+       },
+       {
+        "name": "Mozilla Firefox 132.0.1",
+        "severity": null
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-09",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       },
+       {
+        "name": "Microsoft Edge 130.0.2849.68",
+        "severity": "Important"
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-16",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       },
+       {
+        "name": "Microsoft Edge 130.0.2849.68",
+        "severity": "Important"
+       },
+       {
+        "name": "Mozilla Firefox 132.0.1",
+        "severity": null
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-23",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-30",
+      "status": "No result",
+      "description": "Device did not report for this run",
+      "installed": [],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     }
+    ],
+    "latest": {
+     "date": "2026-10-30",
+     "status": "No result",
+     "description": "Device did not report for this run",
+     "installed": [],
+     "failed": [],
+     "failedUpdates": [],
+     "failedUnnamed": 0
+    },
+    "okRuns": 4,
+    "reboot": null,
+    "pending": 1,
+    "pendingSecurity": 0,
+    "overdue": [],
+    "missing": [
+     {
+      "name": "Notepad++ 8.7.1",
+      "kb": null,
+      "update_type": "Third party",
+      "severity": "Moderate",
+      "approval_status": "Approved",
+      "release_date": "2026-11-02",
+      "sla_status": "On time",
+      "sla_deadline": "2026-11-16"
+     }
+    ],
+    "cveTotal": 127,
+    "cveCritical": 5,
+    "cveHigh": 13,
+    "topCves": [
+     {
+      "cve_id": "CVE-2026-10001",
+      "cvss": 9.8,
+      "product": "Google Chrome",
+      "remediation_status": "Update available",
+      "kev": "Yes"
+     },
+     {
+      "cve_id": "CVE-2026-10022",
+      "cvss": 9.1,
+      "product": "Adobe Acrobat Reader DC",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10333",
+      "cvss": 7.5,
+      "product": "Microsoft Windows",
+      "remediation_status": "No fix yet",
+      "kev": "No"
+     }
+    ],
+    "status": "Needs attention",
+    "tone": "warn",
+    "unusedLabel": false,
+    "scan": null,
+    "scanCheck": null
+   },
+   {
+    "id": "ep-07",
+    "rawName": "(HLD)UNUSED SPARE (9001)",
+    "name": "Unused Spare",
+    "host": "HLD-SPARE-01",
+    "installed": [
+     {
+      "name": "Google Chrome",
+      "severity": "Critical",
+      "count": 3
+     },
+     {
+      "name": "Microsoft Edge",
+      "severity": "Important",
+      "count": 2
+     },
+     {
+      "name": "Mozilla Firefox",
+      "severity": null,
+      "count": 1
+     }
+    ],
+    "installCount": 6,
+    "failedUpdates": [],
+    "user": "",
+    "os": "Windows 10 Pro",
+    "lastSeen": "2026-11-07T04:11:29.000Z",
+    "daysSilent": -6,
+    "lastBoot": "2026-11-07T05:50:00.000Z",
+    "rebootRequired": false,
+    "runResults": [
+     {
+      "date": "2026-10-02",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-09",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       },
+       {
+        "name": "Microsoft Edge 130.0.2849.68",
+        "severity": "Important"
+       },
+       {
+        "name": "Mozilla Firefox 132.0.1",
+        "severity": null
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-16",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-23",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-30",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       },
+       {
+        "name": "Microsoft Edge 130.0.2849.68",
+        "severity": "Important"
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     }
+    ],
+    "latest": {
+     "date": "2026-10-30",
+     "status": "Success",
+     "description": "Completed.",
+     "installed": [
+      {
+       "name": "Google Chrome 130.0.6723.92",
+       "severity": "Critical"
+      },
+      {
+       "name": "Microsoft Edge 130.0.2849.68",
+       "severity": "Important"
+      }
+     ],
+     "failed": [],
+     "failedUpdates": [],
+     "failedUnnamed": 0
+    },
+    "okRuns": 5,
+    "reboot": {
+     "status": "Success",
+     "description": "Completed."
+    },
+    "pending": 0,
+    "pendingSecurity": 0,
+    "overdue": [],
+    "missing": [],
+    "cveTotal": 3,
+    "cveCritical": 4,
+    "cveHigh": 18,
+    "topCves": [
+     {
+      "cve_id": "CVE-2026-10001",
+      "cvss": 9.8,
+      "product": "Google Chrome",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10022",
+      "cvss": 9.1,
+      "product": "Zoom Workplace",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10333",
+      "cvss": 7.5,
+      "product": "Microsoft Windows",
+      "remediation_status": "No fix yet",
+      "kev": "No"
+     }
+    ],
+    "status": "Protected",
+    "tone": "good",
+    "unusedLabel": true,
+    "scan": null,
+    "scanCheck": null
+   },
+   {
+    "id": "ep-04",
+    "rawName": "(HLD)XRAY ROOM (6001)",
+    "name": "Xray Room",
+    "host": "HLD-XRAY-ROOM",
+    "installed": [
+     {
+      "name": "Google Chrome",
+      "severity": "Critical",
+      "count": 4
+     },
+     {
+      "name": "Microsoft Edge",
+      "severity": "Important",
+      "count": 2
+     },
+     {
+      "name": "Mozilla Firefox",
+      "severity": null,
+      "count": 1
+     }
+    ],
+    "installCount": 7,
+    "failedUpdates": [],
+    "user": "HLD\\xray",
+    "os": "Windows 11 Pro",
+    "lastSeen": "2026-11-07T04:11:29.000Z",
+    "daysSilent": -6,
+    "lastBoot": "2026-11-07T05:50:00.000Z",
+    "rebootRequired": false,
+    "runResults": [
+     {
+      "date": "2026-10-02",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-09",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-16",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-23",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       },
+       {
+        "name": "Microsoft Edge 130.0.2849.68",
+        "severity": "Important"
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     },
+     {
+      "date": "2026-10-30",
+      "status": "Success",
+      "description": "Completed.",
+      "installed": [
+       {
+        "name": "Google Chrome 130.0.6723.92",
+        "severity": "Critical"
+       },
+       {
+        "name": "Microsoft Edge 130.0.2849.68",
+        "severity": "Important"
+       },
+       {
+        "name": "Mozilla Firefox 132.0.1",
+        "severity": null
+       }
+      ],
+      "failed": [],
+      "failedUpdates": [],
+      "failedUnnamed": 0
+     }
+    ],
+    "latest": {
+     "date": "2026-10-30",
+     "status": "Success",
+     "description": "Completed.",
+     "installed": [
+      {
+       "name": "Google Chrome 130.0.6723.92",
+       "severity": "Critical"
+      },
+      {
+       "name": "Microsoft Edge 130.0.2849.68",
+       "severity": "Important"
+      },
+      {
+       "name": "Mozilla Firefox 132.0.1",
+       "severity": null
+      }
+     ],
+     "failed": [],
+     "failedUpdates": [],
+     "failedUnnamed": 0
+    },
+    "okRuns": 5,
+    "reboot": {
+     "status": "Success",
+     "description": "Completed."
+    },
+    "pending": 0,
+    "pendingSecurity": 0,
+    "overdue": [],
+    "missing": [],
+    "cveTotal": 141,
+    "cveCritical": 19,
+    "cveHigh": 15,
+    "topCves": [
+     {
+      "cve_id": "CVE-2026-10001",
+      "cvss": 9.8,
+      "product": "Google Chrome",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10022",
+      "cvss": 9.1,
+      "product": "Adobe Acrobat Reader DC",
+      "remediation_status": "Update available",
+      "kev": "No"
+     },
+     {
+      "cve_id": "CVE-2026-10333",
+      "cvss": 7.5,
+      "product": "Microsoft Windows",
+      "remediation_status": "No fix yet",
+      "kev": "No"
+     }
+    ],
+    "status": "Protected",
+    "tone": "good",
+    "unusedLabel": false,
+    "scan": {
+     "checkedAt": "2026-11-07T07:30:00.000Z",
+     "avast": {
+      "on": true,
+      "current": false
+     },
+     "mb": {
+      "installed": true,
+      "last": {
+       "at": "2026-10-14T11:00:05.000Z",
+       "result": "completed",
+       "threats": 0,
+       "kind": "scheduledScan",
+       "days": 18
+      },
+      "recent": true
+     },
+     "msert": null,
+     "avastReport": null,
+     "attention": [
+      "Avast virus definitions are out of date.",
+      "No Avast scan report yet.",
+      "No Microsoft scan yet."
+     ]
+    },
+    "scanCheck": null
+   }
+  ],
+  "kpi": {
+   "n": 8,
+   "patched": 7,
+   "rebooted": 7,
+   "attention": 1,
+   "critical": 54,
+   "high": 124,
+   "pending": 7,
+   "monthRate": 93,
+   "perfectDevices": 5,
+   "runs": 5,
+   "typicalCritical": 5,
+   "typicalHigh": 16,
+   "installs": 61
+  },
+  "weeks": [
+   {
+    "date": "2026-10-02T12:00:00.000Z",
+    "ok": 8,
+    "total": 8,
+    "pct": 100
+   },
+   {
+    "date": "2026-10-09T12:00:00.000Z",
+    "ok": 8,
+    "total": 8,
+    "pct": 100
+   },
+   {
+    "date": "2026-10-16T12:00:00.000Z",
+    "ok": 7,
+    "total": 8,
+    "pct": 88
+   },
+   {
+    "date": "2026-10-23T12:00:00.000Z",
+    "ok": 7,
+    "total": 8,
+    "pct": 88
+   },
+   {
+    "date": "2026-10-30T12:00:00.000Z",
+    "ok": 7,
+    "total": 8,
+    "pct": 88
+   }
+  ],
+  "riskyApps": [
+   {
+    "app": "Google Chrome",
+    "devices": 8
+   },
+   {
+    "app": "Adobe Acrobat Reader DC",
+    "devices": 4
+   },
+   {
+    "app": "Zoom Workplace",
+    "devices": 4
+   }
+  ],
+  "actions": [
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Billing",
+    "text": "Failed 1 of 5 patch runs. 10/16: Install failed for Microsoft 365 Apps for business (Version 2410): Install error 0x80070643."
+   },
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Consult",
+    "text": "Failed 1 of 5 patch runs. 10/23: Install failed for Microsoft 365 Apps for business (Version 2410): Install error 0x80070643."
+   },
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Office Manager",
+    "text": "Not seen for 4 days. Check power, network, or agent."
+   },
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Office Manager",
+    "text": "Failed 1 of 5 patch runs. 10/30: Device did not report for this run."
+   },
+   {
+    "tone": "warn",
+    "device": "Billing",
+    "text": "1 update(s) past SLA: VLC media player 3.0.21 (due 2026-10-15)."
+   },
+   {
+    "tone": "warn",
+    "device": "Consult",
+    "text": "1 update(s) past SLA: VLC media player 3.0.21 (due 2026-10-15)."
+   },
+   {
+    "tone": "warn",
+    "device": "Dr Lee Laptop",
+    "text": "Reboot still required."
+   },
+   {
+    "tone": "warn",
+    "device": "Xray Room",
+    "text": "19 critical CVEs vs about 5 on peers, worst in Google Chrome (CVSS 9.8)."
+   },
+   {
+    "tone": "warn",
+    "device": "Xray Room",
+    "text": "Avast virus definitions are out of date."
+   },
+   {
+    "tone": "info",
+    "device": "Unused Spare",
+    "text": "Labeled unused but still enrolled and patched. Confirm it should stay in service and billing."
+   },
+   {
+    "tone": "info",
+    "device": "Unused Spare",
+    "text": "Only 3 CVEs vs about 141 on similar machines. The vulnerability scan may be incomplete."
+   }
+  ],
+  "failures": [
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Billing",
+    "text": "Failed 1 of 5 patch runs. 10/16: Install failed for Microsoft 365 Apps for business (Version 2410): Install error 0x80070643."
+   },
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Consult",
+    "text": "Failed 1 of 5 patch runs. 10/23: Install failed for Microsoft 365 Apps for business (Version 2410): Install error 0x80070643."
+   },
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Office Manager",
+    "text": "Not seen for 4 days. Check power, network, or agent."
+   },
+   {
+    "tone": "bad",
+    "failure": true,
+    "device": "Office Manager",
+    "text": "Failed 1 of 5 patch runs. 10/30: Device did not report for this run."
+   }
+  ],
+  "scans": {
+   "computers": 8,
+   "checked": 6,
+   "avastOk": 5,
+   "mbRecent": 5,
+   "msRecent": 0,
+   "avScanRecent": 0,
+   "threats": 0,
+   "attention": 6,
+   "run": {
+    "id": "demo",
+    "date": "2026-11-06"
+   }
+  },
+  "unifi": null
+ }
+}

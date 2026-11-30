@@ -11,6 +11,7 @@
   import LoadState from "../components/LoadState.svelte";
   import { messageOf, toast } from "../lib/toast.svelte.ts";
   import { dateTime } from "../lib/format.ts";
+  import { openFailures } from "../lib/failures.ts";
   import { countdown, periodLabel, reportActions, reportState, sendNowText, sortReports, thisWeek, type ReportSortKey, type SortDir } from "../lib/reports.ts";
   import type { ReportRow, ReportSettings } from "../lib/types.ts";
 
@@ -286,7 +287,11 @@
                 <!-- The full explanation is on the report; here only what needs you. -->
                 {#if st.tone === "bad"}<span class="stnote">{st.note}</span>{/if}
                 {#if r.warnings.length}<span class="stnote warn">{r.warnings[0]}</span>{/if}
-                {#if r.failure_count}<span class="stnote">{plural(r.failure_count, "failure", "failures")} to check</span>{/if}
+                {#if r.failure_count}
+                  {@const open = openFailures(r)}
+                  <!-- Opens the report's Internal tab, where each failure is marked Fixed or Not a problem. -->
+                  <a class="stnote fails" class:done={!open} href="#/reports/{r.id}?tab=internal">{open ? `${plural(open, "failure", "failures")} to check` : r.failure_count === 1 ? "Failure checked" : `All ${r.failure_count} failures checked`}<span class="sr-only">, {r.client_name}, {periodLabel(r)}</span></a>
+                {/if}
                 {#if r.content_version > r.rendered_version && can.edit}<span class="stnote">Preview updating</span>{/if}
               </td>
               <td class="when-cell"><span class="lbl">Sends</span> {dateTime(r.send_at)}</td>
@@ -359,6 +364,9 @@
   .st { min-width: 0; }
   .stnote { display: block; margin-top: 4px; font-size: var(--fs-sm); color: var(--text-2); }
   .stnote.warn { color: var(--warning); }
+  a.stnote.fails { width: fit-content; color: var(--warning); text-decoration: underline; text-underline-offset: 3px; }
+  a.stnote.fails.done { color: var(--text-2); }
+  a.stnote.fails:hover { color: var(--text); }
   .phone-sort { display: none; }
   .acts { white-space: nowrap; text-align: right; }
   .acts .btn { margin-left: 4px; }
