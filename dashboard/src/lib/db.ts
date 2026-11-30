@@ -459,9 +459,17 @@ const db: Db = {
 
   async report(id) {
     if (!UUID.test(id)) return null;
-    const { data, error } = await sb.from("reports").select(`${REPORT_LIST}, email_body, content, original`).eq("id", id).maybeSingle();
+    const { data, error } = await sb.from("reports").select(`${REPORT_LIST}, email_body, content, original, data`).eq("id", id).maybeSingle();
     fail(error);
     return data ? (normReport(data) as Report) : null;
+  },
+
+  async previousReport(r) {
+    const { data, error } = await sb.from("reports").select("id, period_key, failure_notes")
+      .eq("client_id", r.client_id).eq("period", r.period).eq("is_test", false).neq("id", r.id).lt("created_at", r.created_at)
+      .order("created_at", { ascending: false }).limit(1).maybeSingle();
+    fail(error);
+    return (data as Pick<ReportRow, "id" | "period_key" | "failure_notes"> | null) ?? null;
   },
 
   async reportFiles(id) {
@@ -976,12 +984,12 @@ function proposalError(e: { message: string; code?: string } | null) {
   return e;
 }
 
-const REPORT_LIST = "id, created_at, updated_at, client_id, period, period_key, period_start, period_end, is_test, status, send_at, recipients, cc, subject, failure_count, warnings, content_version, rendered_version, rendered_at, render_error, claimed_at, attempts, sent_at, error, cleared_at, clients(company, contact_name)";
+const REPORT_LIST = "id, created_at, updated_at, client_id, period, period_key, period_start, period_end, is_test, status, send_at, recipients, cc, subject, failure_count, failure_notes, warnings, content_version, rendered_version, rendered_at, render_error, claimed_at, attempts, sent_at, error, cleared_at, clients(company, contact_name)";
 
 function normReport(r: Record<string, unknown>): ReportRow {
   const c = r.clients as { company: string | null; contact_name: string | null } | null;
   const { clients: _, ...rest } = r;
-  return { ...(rest as ReportRow), client_name: c?.company || c?.contact_name || "Unknown client" };
+  return { ...(rest as ReportRow), failure_notes: (rest.failure_notes as ReportRow["failure_notes"] | null) ?? {}, client_name: c?.company || c?.contact_name || "Unknown client" };
 }
 
 /** Report rule violations as sentences (the guard trigger's own messages are already plain). */

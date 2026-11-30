@@ -165,6 +165,8 @@ export interface Db {
   reportPdf(id: string, kind: "client" | "internal"): Promise<string | null>;
   reportActivity(id: string): Promise<AuditEntry[]>;
   updateReport(id: string, patch: ReportPatch): Promise<void>;
+  /** The client's report before this one (same period, not a test), for its answers to failures. Null if none. */
+  previousReport(r: Pick<ReportRow, "id" | "client_id" | "period" | "created_at">): Promise<Pick<ReportRow, "id" | "period_key" | "failure_notes"> | null>;
   /** Move these reports from one status to another (Hold all, Resume all). Returns how many moved. */
   moveReports(ids: string[], from: ReportStatus, to: ReportStatus): Promise<number>;
   /** Archive finished reports (take them off the Reports list), or restore them. Returns how many changed. */
@@ -660,6 +662,8 @@ export type ReportRow = {
   cc: string[];
   subject: string;
   failure_count: number;
+  /** What was done about each failure (Internal tab). A failure with no entry is still open. */
+  failure_notes: FailureNotes;
   warnings: string[];
   content_version: number;
   rendered_version: number;
@@ -678,9 +682,94 @@ export type Report = ReportRow & {
   content: ReportContent;
   /** As generated, for Reset to generated. */
   original: { content: ReportContent; subject: string; email_body: string };
+  /** The internal model the report was made from (never sent to the client). */
+  data: ReportData;
 };
 
-export type ReportPatch = Partial<Pick<Report, "status" | "send_at" | "recipients" | "cc" | "subject" | "email_body" | "content">>;
+/** Fixed, or Not a problem (stored as "ok"). No entry means the failure is still open. */
+export type FailureStatus = "fixed" | "ok";
+export type FailureNote = { status: FailureStatus; note?: string; at?: string };
+/** Keyed by failureKey() in lib/failures.ts: the computer and the failure's text. */
+export type FailureNotes = Record<string, FailureNote>;
+
+/**
+ * The internal model a report was made from (lib/model.js buildReport in the
+ * reports repo, stored as reports.data). Reports from before a feature lack
+ * its fields, so most are optional. Dates are ISO text.
+ */
+export type ReportAction = { tone: "bad" | "warn" | "info"; failure?: boolean; device: string; text: string };
+export type ReportRun = {
+  date: string;
+  status: string;
+  description: string;
+  installed?: { name: string; severity?: string | null }[];
+  failed?: string[];
+  failedUpdates?: { name: string; reason?: string }[];
+  reruns?: { date: string; status: string; description: string; installed: string[]; failed: string[] }[];
+  firstTry?: { status: string; description: string; failedUpdates: { name: string; reason?: string }[] };
+};
+export type ReportMissing = { name: string; update_type?: string | null; severity?: string | null; approval_status?: string | null; sla_status?: string | null; sla_deadline?: string | null };
+export type ReportScan = {
+  checkedAt: string | null;
+  avast: { on: boolean; current: boolean } | null;
+  mb: { installed: boolean; last: { at: string; result: string; threats: number; days: number } | null; recent: boolean };
+  msert: { at: string; days: number; threats: number; names: string[]; recent: boolean } | null;
+  avastReport: { at: string; days: number; infected: number | null; recent?: boolean } | null;
+  attention: string[];
+};
+export type ReportDevice = {
+  id: string;
+  name: string;
+  rawName?: string;
+  host?: string;
+  user: string;
+  os: string;
+  lastSeen: string | null;
+  daysSilent: number | null;
+  lastBoot: string | null;
+  rebootRequired: boolean;
+  installed: { name: string; severity?: string | null; count?: number }[];
+  installCount: number;
+  failedUpdates?: { name: string; reason?: string }[];
+  runResults: ReportRun[];
+  latest: ReportRun;
+  okRuns: number;
+  reboot: { status: string; description: string } | null;
+  pending: number | null;
+  missing: ReportMissing[];
+  overdue: ReportMissing[];
+  cveTotal: number | null;
+  cveCritical: number | null;
+  cveHigh: number | null;
+  topCves: { cve_id: string; cvss: number | string; product: string; remediation_status?: string; kev?: string }[];
+  status: string;
+  tone: Tone;
+  scan?: ReportScan | null;
+  scanCheck?: { status: string; description?: string; date?: string } | null;
+};
+export type ReportData = {
+  period: ReportPeriod;
+  asOf: string;
+  latestRunDate: string | null;
+  periodStart?: string;
+  periodEnd?: string;
+  rows: ReportDevice[];
+  kpi: { n: number; patched: number; rebooted?: number; attention: number; pending: number; monthRate: number; perfectDevices: number; runs: number; typicalCritical: number | null; typicalHigh: number | null; installs?: number };
+  weeks: { date: string; ok: number; total: number; pct: number }[];
+  actions: ReportAction[];
+  failures: ReportAction[];
+  scans?: { computers: number; checked: number; avastOk: number; mbRecent: number; msRecent?: number; avScanRecent?: number; threats: number; attention: number; run: { id: string; date: string } } | null;
+  unifi?: {
+    console: string;
+    found: boolean;
+    checkedAt: string | null;
+    error: string | null;
+    devices: { name: string; model: string; isConsole: boolean; isApp?: boolean; version: string; needsUpdate: boolean; updateAvailable: string | null; online: boolean; status?: string }[];
+    updates: { name: string; isConsole: boolean; isApp?: boolean; from: string; to: string; at: string }[];
+  } | null;
+};
+
+export type ReportPatch = Partial<Pick<Report, "status" | "send_at" | "recipients" | "cc" | "subject" | "email_body" | "content" | "failure_notes">>;
 export type ReportFile = { kind: "client" | "internal" | "page"; page: number; version: number; size: number; created_at: string };
 /** src is a data: URL (or a bundled image in the demo). */
 export type ReportPage = { page: number; version: number; src: string };

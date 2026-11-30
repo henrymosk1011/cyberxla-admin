@@ -55,6 +55,10 @@ export function describeReport(a: AuditEntry): string | null {
   if ("content" in n) return `${what}: report edited`;
   if (n.cleared_at !== o.cleared_at && (n.cleared_at || o.cleared_at)) return `${what}: ${n.cleared_at ? "archived" : "restored"}`;
   const same = (k: string) => JSON.stringify(n[k]) === JSON.stringify(o[k]);
+  if ("failure_notes" in n && "failure_notes" in o && !same("failure_notes")) {
+    const done = Object.keys((n.failure_notes as object | null) ?? {}).length;
+    return `${what}: failures checked, ${done} of ${Number(pick("failure_count")) || done} done`;
+  }
   if (!same("subject") || !same("email_body") || !same("recipients") || !same("cc")) return `${what}: email edited`;
   return null;
 }

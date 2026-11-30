@@ -69,7 +69,7 @@
     if (h === "/reports/settings") return { page: "report-settings" as const };
     if (h === "/reports/template") return { page: "report-template" as const };
     const r = h.match(/^\/reports\/([^/]+)$/);
-    if (r) return UUID.test(r[1]!) ? { page: "report" as const, id: r[1]! } : { page: "notfound" as const };
+    if (r) return UUID.test(r[1]!) ? { page: "report" as const, id: r[1]!, tab: query.get("tab") ?? "" } : { page: "notfound" as const };
     if (h === "/prospects") return { page: "prospects" as const };
     if (h === "/prospects/settings") return { page: "prospect-settings" as const };
     const pr = h.match(/^\/prospects\/([^/]+)$/);
@@ -380,7 +380,7 @@
         <!-- The report pages load on first visit, so they don't slow down the rest. -->
         {#await import("./pages/Reports.svelte")}{@render pageLoading()}{:then { default: Reports }}<Reports />{:catch}{@render pageFailed()}{/await}
       {:else if route.page === "report"}
-        {#await import("./pages/ReportDetail.svelte")}{@render pageLoading()}{:then { default: ReportDetail }}<ReportDetail id={route.id} />{:catch}{@render pageFailed()}{/await}
+        {#await import("./pages/ReportDetail.svelte")}{@render pageLoading()}{:then { default: ReportDetail }}<ReportDetail id={route.id} tab={route.tab} />{:catch}{@render pageFailed()}{/await}
       {:else if route.page === "report-settings"}
         {#await import("./pages/ReportSettings.svelte")}{@render pageLoading()}{:then { default: ReportSettings }}<ReportSettings {clients} />{:catch}{@render pageFailed()}{/await}
       {:else if route.page === "report-template"}

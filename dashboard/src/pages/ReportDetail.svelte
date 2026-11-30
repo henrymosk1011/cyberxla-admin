@@ -8,6 +8,7 @@
   import DidItems from "../components/DidItems.svelte";
   import PageLightbox from "../components/PageLightbox.svelte";
   import ReportPill from "../components/ReportPill.svelte";
+  import ReportInternal from "../components/ReportInternal.svelte";
   import LoadState from "../components/LoadState.svelte";
   import SaveBar from "../components/SaveBar.svelte";
   import { guardUnsaved, pageHeading } from "../lib/nav.svelte.ts";
@@ -15,10 +16,13 @@
   import { describeReport } from "../lib/activity.ts";
   import { resolveTemplate } from "../lib/template.ts";
   import { dateTime, shortDate } from "../lib/format.ts";
+  import { failureList } from "../lib/failures.ts";
+  import { ms } from "../lib/motion.ts";
   import { blankComputer, contentProblem, dashFields, isLeftOff, parseEmails, periodLabel, recalcKpis, reportActions, reportState, sendNowText, withName } from "../lib/reports.ts";
   import { TONES, type AuditEntry, type Client, type Report, type ReportContent, type ReportPage, type ReportPatch, type ReportSettings, type Tone, type UnifiStatus } from "../lib/types.ts";
 
-  let { id }: { id: string } = $props();
+  /** tab: open on this tab (from the link's ?tab=), e.g. internal from the Reports list's failures. */
+  let { id, tab: startTab = "" }: { id: string; tab?: string } = $props();
 
   let report = $state<Report | null | undefined>(undefined);
   /** The report's client, for its always leave off list. */
@@ -47,8 +51,8 @@
   let jsonError = $state("");
 
   // The page's sections, as tabs. The last one you used is remembered in this browser.
-  type TabId = "text" | "computers" | "email" | "unifi" | "history" | "advanced";
-  const TAB_IDS: TabId[] = ["text", "computers", "email", "unifi", "history", "advanced"];
+  type TabId = "internal" | "text" | "computers" | "email" | "unifi" | "history" | "advanced";
+  const TAB_IDS: TabId[] = ["internal", "text", "computers", "email", "unifi", "history", "advanced"];
   function savedTab(): TabId {
     try {
       const t = localStorage.getItem("report.tab");
@@ -61,6 +65,10 @@
     tab = t;
     try { localStorage.setItem("report.tab", t); } catch { /* not remembered; fine */ }
   }
+  // A link that names a tab opens on it.
+  $effect(() => {
+    if ((TAB_IDS as string[]).includes(startTab)) pick(startTab as TabId);
+  });
 
   // UniFi: the client's latest status, and Check now.
   let unifi = $state<UnifiStatus | null>(null);
@@ -152,7 +160,10 @@
   const baseDraft = $derived(base.content ? (JSON.parse(base.content) as ReportContent) : null);
   const textDirty = $derived(!!draft && !!baseDraft && JSON.stringify({ ...draft, computers: null }) !== JSON.stringify({ ...baseDraft, computers: null }));
   const compsDirty = $derived(!!draft && !!baseDraft && JSON.stringify(draft.computers) !== JSON.stringify(baseDraft.computers));
-  const TABS = $derived<{ id: TabId; label: string; dirty: boolean }[]>([
+  // Failures still to check (Internal tab), counted on its tab and in a notice.
+  const openFailures = $derived(report ? failureList(report.data, report.failure_notes).filter((f) => !f.note).length : 0);
+  const TABS = $derived<{ id: TabId; label: string; dirty: boolean; count?: number }[]>([
+    { id: "internal", label: "Internal", dirty: false, count: openFailures },
     { id: "text", label: "Report text", dirty: textDirty },
     { id: "computers", label: "Computers", dirty: compsDirty },
     { id: "email", label: "Email", dirty: mailDirty },
@@ -474,6 +485,23 @@
     if (j < 0 || j >= list.length) return;
     [list[i], list[j]] = [list[j]!, list[i]!];
   };
+  /** From a failure on the Internal tab: open that computer on the Computers tab. */
+  async function showComputer(name: string) {
+    if (!draft) return;
+    const i = draft.computers.list.findIndex((c) => c.name === name);
+    pick("computers");
+    await tick();
+    const box = document.getElementById(`pc-${i}-box`) as HTMLDetailsElement | null;
+    if (!box) return;
+    box.open = true;
+    box.scrollIntoView({ block: "start", behavior: ms(1) ? "smooth" : "auto" });
+    box.querySelector("summary")?.focus({ preventScroll: true });
+  }
+  async function showInternal() {
+    pick("internal");
+    await tick();
+    document.getElementById("tab-internal")?.focus();
+  }
   const pretty = (path: string) => path.replace(/^report\./, "").replace(/^email\.body$/, "email body").replace(/^email\.subject$/, "email subject");
 </script>
 
@@ -504,6 +532,9 @@
     </div>
   </header>
 
+  {#if openFailures && tab !== "internal"}
+    <div class="callout warn" role="note"><strong>{openFailures} {openFailures === 1 ? "failure" : "failures"} to check</strong> <p>On the internal side of this report. <button class="linkbtn" onclick={showInternal}>See them on the Internal tab</button></p></div>
+  {/if}
   {#if report.warnings.length}
     <div class="callout warn" role="note"><strong>Check before sending</strong>{#each report.warnings as w (w)}<p>{w}</p>{/each}</div>
   {/if}
@@ -527,9 +558,13 @@
       <div class="tabs" role="tablist" aria-label="Report sections">
         {#each TABS as t, i (t.id)}
           <button type="button" role="tab" id="tab-{t.id}" aria-selected={tab === t.id} aria-controls="panel-{t.id}" tabindex={tab === t.id ? 0 : -1} onclick={() => pick(t.id)} onkeydown={(e) => tabKey(e, i)}>
-            {t.label}{#if t.dirty}<span class="dot" aria-hidden="true"></span><span class="sr-only"> (unsaved changes)</span>{/if}
+            {t.label}{#if t.count}<span class="count" aria-hidden="true">{t.count}</span><span class="sr-only">{" "}({t.count} {t.count === 1 ? "failure" : "failures"} to check)</span>{/if}{#if t.dirty}<span class="dot" aria-hidden="true"></span><span class="sr-only"> (unsaved changes)</span>{/if}
           </button>
         {/each}
+      </div>
+
+      <div role="tabpanel" id="panel-internal" aria-labelledby="tab-internal" class="panel" hidden={tab !== "internal"}>
+        <ReportInternal {report} content={draft} onchanged={() => load()} oncomputer={showComputer} ondownload={() => download("internal")} />
       </div>
 
       <div role="tabpanel" id="panel-text" aria-labelledby="tab-text" class="panel" hidden={tab !== "text"}>
@@ -662,7 +697,7 @@
               <ul class="pcs">
                 {#each draft.computers.list as pc, i (i)}
                   <li class:hiddenpc={pc.hidden}>
-                    <details>
+                    <details id="pc-{i}-box">
                       <summary><strong>{pc.name || "Unnamed"}</strong> <span class="muted">{pc.run} · {pc.status}{pc.hidden ? " · hidden" : ""}{isLeftOff(client?.report_exclude, pc.name) ? " · always left off" : ""} · {pc.updates.count} {pc.updates.count === 1 ? "update" : "updates"}{pc.updates.failed?.length ? `, ${pc.updates.failed.length} failed` : ""}</span></summary>
                       <div class="pc">
                         <div class="grid">
@@ -896,6 +931,7 @@
   .tabs [role="tab"][aria-selected="true"] { color: var(--ink); background: var(--lime); }
   .tabs .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warning); }
   .tabs [aria-selected="true"] .dot { background: var(--ink); }
+  .tabs .count { min-width: 20px; padding: 0 6px; border-radius: var(--radius-pill); background: var(--warning); color: var(--ink); font-size: var(--fs-xs); font-weight: 700; line-height: 18px; text-align: center; }
   .panel { min-width: 0; }
   .panel[hidden] { display: none; }
   .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; }

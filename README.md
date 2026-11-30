@@ -49,6 +49,7 @@ access to any table.
 | `supabase/migrations/0023_prospecting.sql` | Prospecting: prospects, external security audits (passive and active), the active-audit authorization gate, audit settings, and the `audit_runner` role and its functions |
 | `supabase/migrations/0024_prospecting_runner_grant.sql` | Lets the patch-reports runner role (`report_writer`) also call the prospecting functions, since the audit scanner is hosted in that repo |
 | `supabase/migrations/0025_prospect_discover.sql` | `public.add_prospects()`: the admin-gated wrapper the Find businesses button adds discovered prospects through (over `prospecting.add_prospects()`) |
+| `supabase/migrations/0027_report_failure_notes.sql` | Failures to check: what was done about each failure on a report (Fixed or Not a problem, with a note), from its Internal tab |
 | `supabase/functions/prospect-discover/` | The Prospects page's Find businesses button: searches a business directory (Apify, reusing lead-finder's `APIFY_TOKEN`) and adds what it finds |
 | `supabase/functions/quote-public/` | The quote page's Accept, Request changes and Pay buttons (Turnstile, rate limits, totals checked on the server, Stripe Checkout) |
 | `supabase/functions/quote-cron/` | The scheduler's worker, woken by pg_cron: Send later, follow ups, emails to you, Stripe on or off |
@@ -242,9 +243,29 @@ Monday, send time        every report still scheduled goes out; held ones don't
   any update waiting and the last update seen; Check now asks the
   report-action Edge Function to start the reports repo's Check UniFi status
   workflow for that client (read only, about a minute).
-- A report's page is split into tabs (Report text, Computers, Email, UniFi,
-  History, Advanced) with the preview beside them; a dot marks a tab with
-  unsaved edits.
+- A report's page is split into tabs (Internal, Report text, Computers, Email,
+  UniFi, History, Advanced) with the preview beside them; a dot marks a tab
+  with unsaved edits.
+- The **Internal** tab shows what the internal PDF says, read from the model
+  the Sunday run saved with the report (`reports.data`, never sent to the
+  client): the internal numbers, the failures, the other things to review
+  (Review and Note items), the antivirus summary, the UniFi updates of the
+  period, and every computer's detail (user, Windows, last seen and boot,
+  each patch run with its failed updates, reasons and reruns, installed and
+  missing updates, top CVEs, and its antivirus and malware scans). Download
+  internal PDF is there too. Edits on the other tabs only change what the
+  client sees.
+- **Failures to check**: on the Internal tab, failures are grouped by problem
+  (the same detection on several computers is one group) with a How to fix
+  hint for each kind. Mark each one **Fixed** or **Not a problem**, with an
+  optional note, one at a time or every open one in a group; Reopen undoes it.
+  Edit on the report opens that computer on the Computers tab. When the
+  client's last report answered the same problem on the same computer, one
+  button copies those answers. The Reports list shows only the open ones
+  ("3 failures to check", or "All 8 failures checked") and links to the tab;
+  the tab shows the count too. Answers are internal, so they can change any
+  time, even after the report is sent; they're stored in
+  `reports.failure_notes` (migration 0027) and logged in History.
 - Test reports (from a manual run) never block the real Sunday report, never
   send on a schedule, and always go to you only.
 - Archive takes a finished report (sent, failed, cancelled) or a test report
