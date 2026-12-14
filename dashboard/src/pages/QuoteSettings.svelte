@@ -2,8 +2,7 @@
   import db from "$db";
   import Field from "../components/Field.svelte";
   import LoadState from "../components/LoadState.svelte";
-  import PageHeader from "../components/PageHeader.svelte";
-  import SettingsNav from "../components/SettingsNav.svelte";
+  import SettingsHead from "../components/SettingsHead.svelte";
   import SaveBar from "../components/SaveBar.svelte";
   import { ago } from "../lib/format.ts";
   import { guardUnsaved } from "../lib/nav.svelte.ts";
@@ -40,8 +39,7 @@
   }
 </script>
 
-<PageHeader title="Settings" sub="Quote emails. Who they come from and go to, and when follow ups go out." />
-<SettingsNav current="quote-settings" />
+<SettingsHead current="quote-settings" sub="Who they come from and go to, and when follow ups go out." />
 
 {#if s === undefined}
   <LoadState {error} what="quote settings" onretry={load} />

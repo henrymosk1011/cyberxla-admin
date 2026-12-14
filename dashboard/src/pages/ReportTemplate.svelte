@@ -7,8 +7,7 @@
   import Confirm from "../components/Confirm.svelte";
   import DidItems from "../components/DidItems.svelte";
   import LoadState from "../components/LoadState.svelte";
-  import PageHeader from "../components/PageHeader.svelte";
-  import SettingsNav from "../components/SettingsNav.svelte";
+  import SettingsHead from "../components/SettingsHead.svelte";
   import SaveBar from "../components/SaveBar.svelte";
   import { guardUnsaved } from "../lib/nav.svelte.ts";
   import { messageOf } from "../lib/toast.svelte.ts";
@@ -109,8 +108,7 @@
   </div>
 {/snippet}
 
-<PageHeader title="Settings" sub="Report template. The wording and order every new patch report starts from." />
-<SettingsNav current="report-template" />
+<SettingsHead current="report-template" sub="The wording and order every new patch report starts from." />
 <p class="lead">Changes apply to reports generated after you save; reports already made don't change. Words in curly brackets, like <code>{"{computers}"}</code>, are filled in with each report's numbers and dates.</p>
 
 {#if !draft || !p}

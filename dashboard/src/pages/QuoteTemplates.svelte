@@ -6,8 +6,7 @@
   import Menu from "../components/Menu.svelte";
   import Modal from "../components/Modal.svelte";
   import Field from "../components/Field.svelte";
-  import PageHeader from "../components/PageHeader.svelte";
-  import SettingsNav from "../components/SettingsNav.svelte";
+  import SettingsHead from "../components/SettingsHead.svelte";
   import { shortDate } from "../lib/format.ts";
   import { messageOf, toast } from "../lib/toast.svelte.ts";
   import { totals, usd } from "../../../supabase/functions/_shared/proposal.ts";
@@ -43,8 +42,7 @@
   };
 </script>
 
-<PageHeader title="Settings" sub="Quote templates. Start new quotes from one. To change one, start a quote from it, edit it, then Save as template with the same name." />
-<SettingsNav current="quote-templates" />
+<SettingsHead current="quote-templates" sub="Start new quotes from one. To change one, start a quote from it, edit it, then Save as template with the same name." />
 
 {#if list === undefined}
   <LoadState {error} what="templates" onretry={load} />

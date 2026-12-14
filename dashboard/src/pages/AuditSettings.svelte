@@ -1,7 +1,6 @@
 <script lang="ts">
   import db from "$db";
-  import PageHeader from "../components/PageHeader.svelte";
-  import SettingsNav from "../components/SettingsNav.svelte";
+  import SettingsHead from "../components/SettingsHead.svelte";
   import Field from "../components/Field.svelte";
   import SaveBar from "../components/SaveBar.svelte";
   import LoadState from "../components/LoadState.svelte";
@@ -39,8 +38,7 @@
   }
 </script>
 
-<PageHeader title="Settings" sub="Prospect audits. How security audits are run and emailed to prospects." />
-<SettingsNav current="audits" />
+<SettingsHead current="audits" sub="How security audits are run and emailed to prospects." />
 
 {#if saved === undefined}
   <LoadState error={loadError} what="the settings" onretry={load} />

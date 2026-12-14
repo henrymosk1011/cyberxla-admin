@@ -32,7 +32,8 @@
     { id: "a-quote", group: "Actions", label: "New quote", icon: "plus", run: () => go("#/quotes", "new"), words: "add quote proposal create" },
   ];
   const PAGES: Item[] = [
-    { id: "p-home", group: "Go to", label: "Home", icon: "arrow-right", run: to("#/"), words: "overview dashboard" },
+    { id: "p-home", group: "Go to", label: "Home", icon: "arrow-right", run: to("#/"), words: "overview dashboard today next" },
+    { id: "p-insights", group: "Go to", label: "Insights", icon: "arrow-right", run: to("#/insights"), words: "numbers performance stats charts win rate" },
     { id: "p-prospects", group: "Go to", label: "Prospects", icon: "arrow-right", run: to("#/prospects"), words: "outreach cold scan" },
     { id: "p-leads", group: "Go to", label: "Leads", icon: "arrow-right", run: to("#/leads"), words: "pipeline" },
     { id: "p-board", group: "Go to", label: "Leads board", icon: "arrow-right", run: to("#/board"), words: "kanban" },

@@ -5,10 +5,9 @@
   import Overview from "./pages/Overview.svelte";
   import Leads from "./pages/Leads.svelte";
   import Clients from "./pages/Clients.svelte";
-  import ClientDetail from "./pages/ClientDetail.svelte";
   import Projects from "./pages/Projects.svelte";
-  import ProjectDetail from "./pages/ProjectDetail.svelte";
   import Services from "./pages/Services.svelte";
+  import SettingsShell, { type SettingsId } from "./components/SettingsShell.svelte";
   import Quotes from "./pages/Quotes.svelte";
   import { catalog } from "./lib/store.svelte.ts";
   import { lock } from "./lib/vault.svelte.ts";
@@ -53,7 +52,7 @@
     const full = hash.replace(/^#/, "") || "/";
     const h = full.split("?")[0]!;
     const query = new URLSearchParams(full.split("?")[1] ?? "");
-    if (h === "/quotes") return { page: "quotes" as const, newFor: query.get("new") ?? "" };
+    if (h === "/quotes") return { page: "quotes" as const, newFor: query.get("new") ?? "", stage: query.get("stage") ?? "" };
     if (h === "/quotes/templates") return { page: "quote-templates" as const };
     if (h === "/quotes/settings") return { page: "quote-settings" as const };
     if (h === "/quotes/payments") return { page: "payments" as const };
@@ -63,10 +62,12 @@
     if (m) return UUID.test(m[1]!) ? { page: "lead" as const, id: m[1]! } : { page: "notfound" as const };
     if (h === "/leads") return { page: "leads" as const, stage: query.get("stage") ?? "" };
     if (h === "/board") return { page: "board" as const };
-    if (h === "/clients") return { page: "clients" as const };
+    if (h === "/clients") return { page: "clients" as const, stage: query.get("stage") ?? "" };
     if (h === "/services") return { page: "services" as const };
-    if (h === "/projects") return { page: "projects" as const };
-    if (h === "/reports") return { page: "reports" as const };
+    if (h === "/settings") return { page: "settings" as const };
+    if (h === "/insights") return { page: "insights" as const };
+    if (h === "/projects") return { page: "projects" as const, stage: query.get("stage") ?? "" };
+    if (h === "/reports") return { page: "reports" as const, stage: query.get("stage") ?? "" };
     if (h === "/reports/settings") return { page: "report-settings" as const };
     if (h === "/reports/template") return { page: "report-template" as const };
     const r = h.match(/^\/reports\/([^/]+)$/);
@@ -94,9 +95,18 @@
   const todo = $derived(attention({ leads, clients, proposals, prospects, audits: prospectAudits }));
   const WAITING: Record<string, string[]> = { "#/prospects": ["replied", "ready", "failed"], "#/leads": ["new-leads", "to-quote", "won"], "#/quotes": ["changes", "drafts"] };
   const waiting = (href: string) => todo.filter((t) => WAITING[href]?.includes(t.key)).reduce((n, t) => n + t.count, 0);
-  // Leads and Prospects are workspaces: the list and the open record share the
-  // screen, so the list, a record and (for leads) the board are one page each.
-  const workspace = $derived(["leads", "lead", "board"].includes(route.page) ? "leads" : ["prospects", "prospect", "audit"].includes(route.page) ? "prospects" : "");
+  // Every section is a workspace: the list and the open record share the
+  // screen, so a list and its records are one page.
+  const WORKSPACES: Record<string, string[]> = {
+    leads: ["leads", "lead", "board"], prospects: ["prospects", "prospect", "audit"], quotes: ["quotes", "quote", "payments"],
+    clients: ["clients", "client"], projects: ["projects", "project"], reports: ["reports", "report"],
+    settings: ["settings", "services", "quote-templates", "quote-settings", "prospect-settings", "report-template", "report-settings"],
+  };
+  const SETTINGS_ID: Record<string, SettingsId> = {
+    services: "services", "quote-templates": "quote-templates", "quote-settings": "quote-settings",
+    "prospect-settings": "audits", "report-template": "report-template", "report-settings": "report-settings",
+  };
+  const workspace = $derived(Object.keys(WORKSPACES).find((k) => WORKSPACES[k]!.includes(route.page)) ?? "");
   // An audit's address opens its prospect, on that audit.
   const auditProspect = $derived(route.page === "audit" ? prospectAudits.find((a) => a.id === route.id)?.prospect_id ?? null : null);
 
@@ -134,7 +144,7 @@
       // moves it to the record's name.
       const from = workspace;
       hash = location.hash; navOpen = false; window.scrollTo(0, 0);
-      arrival.pending = !(from && from === workspace) || "id" in route;
+      arrival.pending = !(from && from === workspace) || "id" in route || workspace === "settings";
       // Lists are cheap to reload; keeps clients and totals current after edits on detail pages.
       if (auth?.step === "ready" && loaded) refresh();
     };
@@ -199,6 +209,8 @@
       case "projects": return "Projects";
       case "project": return projects.find((x) => x.id === route.id)?.name ?? "Project";
       case "services": return "Settings";
+      case "settings": return "Settings";
+      case "insights": return "Insights";
       case "quotes": return "Quotes";
       case "quote": { const q = proposals.find((x) => x.id === route.id); return q ? `Q${q.number}` : "Quote"; }
       case "quote-templates": return "Settings";
@@ -255,7 +267,7 @@
       { href: "#/reports", label: "Reports", match: ["reports", "report"], icon: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6M10 9h2" },
     ] },
   ];
-  const settings = { href: "#/services", label: "Settings", match: ["services", "quote-templates", "quote-settings", "prospect-settings", "report-template", "report-settings"], icon: "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4" };
+  const settings = { href: "#/settings", label: "Settings", match: WORKSPACES.settings!, icon: "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4" };
   // A workspace keeps its list while you move between its records.
   const pageKey = $derived(workspace || route.page + ("id" in route ? route.id : ""));
 
@@ -318,10 +330,16 @@
           </div>
         {/each}
       </nav>
+      <div class="foot-nav">
+      <a class="settings" href="#/insights" aria-current={route.page === "insights" ? "page" : undefined}>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2" /></svg>
+        <span class="label">Insights</span>
+      </a>
       <a class="settings" href={settings.href} aria-current={settings.match.includes(route.page) ? "page" : undefined}>
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={settings.icon} /></svg>
         <span class="label">Settings</span>
       </a>
+      </div>
       <div class="me">
         <div class="state">
           <span class="live" class:on={live}><i aria-hidden="true"></i>{live ? "Live" : "Offline"}</span>
@@ -354,40 +372,44 @@
       {#key pageKey}
       <div class="page" in:fly={{ y: 6, duration: ms(160), easing: cubicOut }}>
       {#if route.page === "overview"}
-        <Overview leads={activeLeads} quotes={activeQuotes} {clients} {clientLines} {proposals} {prospects} {todo} />
+        <Overview leads={activeLeads} {clients} {clientLines} {proposals} {prospects} {projects} {todo} />
+      {:else if route.page === "insights"}
+        {#await import("./pages/Insights.svelte")}{@render pageLoading()}{:then { default: Insights }}<Insights leads={activeLeads} quotes={activeQuotes} {proposals} />{:catch}{@render pageFailed()}{/await}
       {:else if workspace === "leads"}
         <Leads {leads} quotes={activeQuotes} {clients} {proposals} {projects} {projectLines} {prospects} audits={prospectAudits} {version}
           view={route.page === "board" ? "board" : "list"} selected={route.page === "lead" ? route.id : null} stage={route.page === "leads" ? route.stage : ""}
           onstatus={setStatus} onchanged={refresh} />
-      {:else if route.page === "clients"}
-        <Clients {clients} services={clientLines} />
-      {:else if route.page === "client"}
-        <ClientDetail id={route.id} {version} projects={projects.filter((p) => p.client_id === route.id)} {projectLines} proposals={proposals.filter((p) => p.client_id === route.id)} />
-      {:else if route.page === "projects"}
-        <Projects {projects} lines={projectLines} {clients} {leads} {proposals} />
-      {:else if route.page === "project"}
-        <ProjectDetail id={route.id} {version} {clients} {leads} quotes={activeQuotes} {proposals} />
-      {:else if route.page === "services"}
-        <Services />
-      {:else if route.page === "quotes"}
-        <Quotes {proposals} {clients} {leads} onchanged={refresh} newFor={route.newFor} />
-      {:else if route.page === "quote"}
-        {#await import("./pages/QuoteDetail.svelte")}{@render pageLoading()}{:then { default: QuoteDetail }}<QuoteDetail id={route.id} autoact={route.act} {version} {clients} {leads} {projects} onchanged={refresh} />{:catch}{@render pageFailed()}{/await}
-      {:else if route.page === "quote-templates"}
-        {#await import("./pages/QuoteTemplates.svelte")}{@render pageLoading()}{:then { default: QuoteTemplates }}<QuoteTemplates />{:catch}{@render pageFailed()}{/await}
-      {:else if route.page === "quote-settings"}
-        {#await import("./pages/QuoteSettings.svelte")}{@render pageLoading()}{:then { default: QuoteSettings }}<QuoteSettings />{:catch}{@render pageFailed()}{/await}
-      {:else if route.page === "payments"}
-        {#await import("./pages/Payments.svelte")}{@render pageLoading()}{:then { default: Payments }}<Payments {proposals} />{:catch}{@render pageFailed()}{/await}
-      {:else if route.page === "reports"}
+      {:else if workspace === "clients"}
+        <Clients {clients} services={clientLines} {projects} {projectLines} {proposals} {version}
+          selected={route.page === "client" ? route.id : null} stage={route.page === "clients" ? route.stage : ""} />
+      {:else if workspace === "projects"}
+        <Projects {projects} lines={projectLines} {clients} {leads} quotes={activeQuotes} {proposals} {version}
+          selected={route.page === "project" ? route.id : null} stage={route.page === "projects" ? route.stage : ""} />
+      {:else if workspace === "quotes"}
+        <Quotes {proposals} {clients} {leads} {projects} {version} onchanged={refresh}
+          view={route.page === "payments" ? "payments" : "list"} selected={route.page === "quote" ? route.id : null}
+          stage={route.page === "quotes" ? route.stage : ""} newFor={route.page === "quotes" ? route.newFor : ""} autoact={route.page === "quote" ? route.act : ""} />
+      {:else if workspace === "reports"}
         <!-- The report pages load on first visit, so they don't slow down the rest. -->
-        {#await import("./pages/Reports.svelte")}{@render pageLoading()}{:then { default: Reports }}<Reports />{:catch}{@render pageFailed()}{/await}
-      {:else if route.page === "report"}
-        {#await import("./pages/ReportDetail.svelte")}{@render pageLoading()}{:then { default: ReportDetail }}<ReportDetail id={route.id} tab={route.tab} />{:catch}{@render pageFailed()}{/await}
-      {:else if route.page === "report-settings"}
-        {#await import("./pages/ReportSettings.svelte")}{@render pageLoading()}{:then { default: ReportSettings }}<ReportSettings {clients} />{:catch}{@render pageFailed()}{/await}
-      {:else if route.page === "report-template"}
-        {#await import("./pages/ReportTemplate.svelte")}{@render pageLoading()}{:then { default: ReportTemplate }}<ReportTemplate />{:catch}{@render pageFailed()}{/await}
+        {#await import("./pages/Reports.svelte")}{@render pageLoading()}{:then { default: Reports }}
+          <Reports {clients} selected={route.page === "report" ? route.id : null} stage={route.page === "reports" ? route.stage : ""} tab={route.page === "report" ? route.tab : ""} />
+        {:catch}{@render pageFailed()}{/await}
+      {:else if workspace === "settings"}
+        <SettingsShell current={SETTINGS_ID[route.page] ?? null}>
+          {#if route.page === "quote-templates"}
+            {#await import("./pages/QuoteTemplates.svelte")}{@render pageLoading()}{:then { default: QuoteTemplates }}<QuoteTemplates />{:catch}{@render pageFailed()}{/await}
+          {:else if route.page === "quote-settings"}
+            {#await import("./pages/QuoteSettings.svelte")}{@render pageLoading()}{:then { default: QuoteSettings }}<QuoteSettings />{:catch}{@render pageFailed()}{/await}
+          {:else if route.page === "prospect-settings"}
+            {#await import("./pages/AuditSettings.svelte")}{@render pageLoading()}{:then { default: AuditSettings }}<AuditSettings />{:catch}{@render pageFailed()}{/await}
+          {:else if route.page === "report-settings"}
+            {#await import("./pages/ReportSettings.svelte")}{@render pageLoading()}{:then { default: ReportSettings }}<ReportSettings {clients} />{:catch}{@render pageFailed()}{/await}
+          {:else if route.page === "report-template"}
+            {#await import("./pages/ReportTemplate.svelte")}{@render pageLoading()}{:then { default: ReportTemplate }}<ReportTemplate />{:catch}{@render pageFailed()}{/await}
+          {:else}
+            <Services />
+          {/if}
+        </SettingsShell>
       {:else if route.page === "audit" && !auditProspect}
         <div class="empty"><h1 class="nf" use:pageHeading>Audit not found</h1><p>That audit doesn't exist or was deleted. <a href="#/prospects">Go to Prospects</a></p></div>
       {:else if workspace === "prospects"}
@@ -395,8 +417,6 @@
           <Prospects {prospects} audits={prospectAudits} {version} onchanged={refresh}
             selected={route.page === "prospect" ? route.id : auditProspect} auditId={route.page === "audit" ? route.id : null} stage={route.page === "prospects" ? route.stage : ""} />
         {:catch}{@render pageFailed()}{/await}
-      {:else if route.page === "prospect-settings"}
-        {#await import("./pages/AuditSettings.svelte")}{@render pageLoading()}{:then { default: AuditSettings }}<AuditSettings />{:catch}{@render pageFailed()}{/await}
       {:else}
         <div class="empty"><h1 class="nf" use:pageHeading>Page not found</h1><p>That address doesn't match a page. <a href="#/">Go to Home</a></p></div>
       {/if}
@@ -455,8 +475,9 @@
   .content.wide { padding: 0; max-width: none; }
   .content.wide .page { height: 100%; }
   @media (min-width: 1100px) { .content.wide { height: 100dvh; overflow: hidden; } }
-  .settings { display: flex; align-items: center; gap: 10px; height: var(--control-md); margin-top: auto; padding: 0 10px; border-radius: var(--radius-sm); text-decoration: none; font-size: var(--fs-md); font-weight: 500; color: var(--text-2); transition: color 0.12s, background 0.12s; }
+  .settings { display: flex; align-items: center; gap: 10px; height: var(--control-md); padding: 0 10px; border-radius: var(--radius-sm); text-decoration: none; font-size: var(--fs-md); font-weight: 500; color: var(--text-2); transition: color 0.12s, background 0.12s; }
   .settings svg { flex: none; color: var(--muted); }
+  .foot-nav { margin-top: auto; display: flex; flex-direction: column; gap: 1px; }
   .settings:hover:not([aria-current="page"]) { color: var(--text); background: var(--surface); }
   .settings[aria-current="page"] { color: var(--text); font-weight: 600; background: var(--surface-3); }
   .settings[aria-current="page"] svg { color: var(--text); }
