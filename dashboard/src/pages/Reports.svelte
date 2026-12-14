@@ -78,10 +78,13 @@
   const isStage = (s: string): s is ReportStage => REPORT_STAGES.some((x) => x.key === s);
   const stageOf = (r: ReportRow) => reportStage(r, now);
   const counts = $derived(Object.fromEntries(REPORT_STAGES.map((s) => [s.key, rows.filter((r) => stageOf(r) === s.key).length])) as Record<ReportStage, number>);
-  const sel = $derived(selected ? rows.find((r) => r.id === selected) ?? null : null);
+  const sel = $derived(rows.find((r) => r.id === selected) ?? null);
   // The stage showing: the open report's own, else the one asked for, else where you were, else the first with work in it.
   const at = $derived<ReportStage>(sel ? stageOf(sel) : isStage(stage) ? stage : isStage(v.stage) ? v.stage : REPORT_STAGES.find((s) => !s.closed && counts[s.key])?.key ?? "look");
   $effect(() => { v.stage = at; });
+  $inspect("DBG2", rows.map((r) => r.status[0]).join(""), rows.find((r) => r.id === selected)?.status);
+  $inspect("DBG3", sel?.status, sel === rows.find((r) => r.id === selected));
+  $inspect("DBG", selected, sel?.status, sel?.failure_count, Object.keys(sel?.failure_notes ?? {}).length, at, stage, v.stage);
   const here = $derived(REPORT_STAGES.find((s) => s.key === at)!);
 
   const q = $derived(v.q.trim().toLowerCase());

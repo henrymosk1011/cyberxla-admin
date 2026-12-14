@@ -16,7 +16,7 @@
   import { totalsBy, valueLabel } from "../lib/lines.ts";
   import { arrival, leave } from "../lib/nav.svelte.ts";
   import { clientLabel, leadLabel, ownerOptions, parseOwner } from "../lib/projects.ts";
-  import { PROJECT_LABEL, PROJECT_STAGES, dueCue, projectsSummary, startStage } from "../lib/projectsFlow.ts";
+  import { PROJECT_LABEL, PROJECT_STAGES, dueCue, isOpen, projectsSummary, startStage } from "../lib/projectsFlow.ts";
   import { projectsView as v } from "../lib/view.svelte.ts";
   import { PROJECT_STATUSES, type Client, type Lead, type Project, type ProjectService, type ProjectStatus, type ProposalRow, type Quote } from "../lib/types.ts";
 
@@ -131,8 +131,8 @@
     if (v.sort === "value") return by<Project>((a, b) => worth(b) - worth(a), recent);
     if (v.sort === "name") return by<Project>((a, b) => text(a.name, b.name), recent);
     if (v.sort === "recent") return recent;
-    // Soonest due first; projects without a date come last.
-    return by<Project>((a, b) => Number(!a.due_on) - Number(!b.due_on), (a, b) => (a.due_on ?? "").localeCompare(b.due_on ?? ""), recent);
+    // Soonest due first; projects without a date come last. In search results, open work comes before finished work.
+    return by<Project>((a, b) => Number(!isOpen(a)) - Number(!isOpen(b)), (a, b) => Number(!a.due_on) - Number(!b.due_on), (a, b) => (a.due_on ?? "").localeCompare(b.due_on ?? ""), recent);
   });
   const rows = $derived((q
     ? all.filter((p) => { const fq = quoteOf(p); return [p.name, ownerOf(p)?.label ?? "", fq ? `Q${fq.number}` : ""].some((x) => x.toLowerCase().includes(q)); })
