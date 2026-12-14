@@ -62,7 +62,8 @@ const ownerOf = (p: Pick<Project, "client_id" | "lead_id">) => (p.client_id ? `c
 
 /**
  * The next step for a project. A button whose act is a status moves the
- * project there; "link" buttons carry their own address.
+ * project there; "due" takes you to the due date; "link" buttons carry their
+ * own address.
  */
 export function projectGuide(p: Project, ctx: { today: string; priced: boolean; quote?: { id: string; number: number } | null }): Guide {
   const move = (to: ProjectStatus, label: string, kind?: GuideAction["kind"]): GuideAction => ({ act: to, label, ...(kind ? { kind } : {}) });
@@ -75,9 +76,10 @@ export function projectGuide(p: Project, ctx: { today: string; priced: boolean; 
   if (p.status === "on_hold") return { title: "On hold", say: `Nothing is expected until you resume it.${p.due_on ? ` ${due.text}.` : ""}`, actions: [move("in_progress", "Resume", "primary"), cancel] };
 
   if (p.status === "in_progress") {
-    const actions = [move("done", "Mark done", "primary"), move("on_hold", "Put on hold", "quiet")];
-    if (!p.due_on) return { title: "In progress", say: "Mark it done when the work is finished. Set a due date in Details to see when it is close.", actions };
-    if (due.tone === "late") return { title: due.text, say: `It was due ${dayLabel(p.due_on, ctx.today)}. Mark it done when the work is finished, or move the date in Details.`, actions };
+    const done = move("done", "Mark done", "primary"), hold = move("on_hold", "Put on hold", "quiet");
+    const actions = [done, hold];
+    if (!p.due_on) return { title: "In progress", say: "Mark it done when the work is finished. Give it a due date to see when it is close.", actions: [done, { act: "due", label: "Set due date" }, hold] };
+    if (due.tone === "late") return { title: due.text, say: `It was due ${dayLabel(p.due_on, ctx.today)}. Mark it done when the work is finished, or move the date.`, actions: [done, { act: "due", label: "Change due date" }, hold] };
     if (daysUntil(p.due_on, ctx.today) === 0) return { title: "Due today", say: "Mark it done when the work is finished.", actions };
     return { title: `In progress, due ${dayLabel(p.due_on, ctx.today)}`, say: `${due.tone === "soon" ? `${due.text}. ` : ""}Mark it done when the work is finished.`, actions };
   }

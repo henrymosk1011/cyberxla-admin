@@ -30,7 +30,9 @@ export type ClientContext = {
 
 /** The one thing waiting on you for an active client, most pressing first. Null when nothing is. */
 export type ClientNeed =
-  | { kind: "changes" | "draft" | "quote"; quote: ProposalRow }
+  | { kind: "changes"; quote: ProposalRow }
+  | { kind: "draft"; quote: ProposalRow }
+  | { kind: "quote"; quote: ProposalRow }
   | { kind: "services" }
   | { kind: "reports"; ready: boolean }
   | { kind: "project"; project: Project; days: number | null; more: number; running: number };

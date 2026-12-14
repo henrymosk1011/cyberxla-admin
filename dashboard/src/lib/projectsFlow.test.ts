@@ -75,13 +75,14 @@ test("work in progress leads with its due date", () => {
   const late = projectGuide(project({ status: "in_progress", due_on: "2026-12-11" }), ctx);
   assert.equal(late.title, "Overdue by 3 days");
   assert.match(late.say, /^It was due Dec 11\./);
-  assert.deepEqual(late.actions, acts);
+  assert.deepEqual(labels(late), ["Mark done", "Change due date", "Put on hold"]);
+  assert.equal(late.actions[1]!.act, "due");
   assert.equal(projectGuide(project({ status: "in_progress", due_on: TODAY }), ctx).title, "Due today");
   assert.equal(projectGuide(project({ status: "in_progress", due_on: "2027-03-01" }), ctx).title, "In progress, due Mar 1, 2027");
   assert.equal(projectGuide(project({ status: "in_progress", due_on: "2027-03-01" }), ctx).say, "Mark it done when the work is finished.");
   const open = projectGuide(project({ status: "in_progress" }), ctx);
   assert.equal(open.title, "In progress");
-  assert.match(open.say, /Set a due date in Details/);
+  assert.deepEqual(open.actions, [acts[0], { act: "due", label: "Set due date" }, acts[1]]);
 });
 
 test("held, finished and cancelled projects each have a way back", () => {
@@ -96,15 +97,19 @@ test("held, finished and cancelled projects each have a way back", () => {
   assert.deepEqual(cancelled.actions, [{ act: "potential", label: "Reopen", kind: "primary" }]);
 });
 
-test("every status has a step, and every button that isn't a link moves to a real status", () => {
-  for (const status of PROJECT_STATUSES) {
-    const g = projectGuide(project({ status, due_on: "2026-12-20" }), ctx);
+test("every status has a step, and every button that isn't a link moves to a real status or to the due date", () => {
+  // House rule: no dashes as punctuation in what the page says.
+  const dash = new RegExp(`[${String.fromCharCode(0x2013, 0x2014)}]| - `);
+  for (const [status, due_on] of PROJECT_STATUSES.flatMap((st) => [[st, "2026-12-20"], [st, "2026-12-01"], [st, null]] as const)) {
+    const g = projectGuide(project({ status, due_on }), ctx);
     assert.ok(g.title && g.say && g.actions.length, status);
     for (const a of g.actions) {
       if (a.href) assert.equal(a.act, "link");
-      else assert.ok((PROJECT_STATUSES as readonly string[]).includes(a.act) && a.act !== status, `${status}: ${a.act}`);
+      else assert.ok(a.act === "due" || ((PROJECT_STATUSES as readonly string[]).includes(a.act) && a.act !== status), `${status}: ${a.act}`);
     }
-    assert.doesNotMatch(`${g.title} ${g.say} ${labels(g).join(" ")}`, /[–—]| - /, status);
+    assert.ok(g.actions.filter((a) => a.kind === "primary").length <= 1, status);
+    assert.equal(new Set(labels(g)).size, g.actions.length, status);
+    assert.doesNotMatch(`${g.title} ${g.say} ${labels(g).join(" ")}`, dash, status);
   }
   assert.equal(main(projectGuide(project({ status: "on_hold" }), ctx)), "Resume");
 });

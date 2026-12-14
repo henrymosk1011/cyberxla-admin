@@ -60,7 +60,7 @@
       { name: "Quotes", href: "#/quotes", say: "What you have sent", rows: [
         row("#/quotes", "draft", "Draft", count(live.quotes, (p) => p.status === "draft"), true),
         row("#/quotes", "sent", "Sent", count(live.quotes, (p) => p.status === "sent")),
-        row("#/quotes", "viewed", "Opened", count(live.quotes, (p) => p.status === "viewed")),
+        row("#/quotes", "viewed", "Viewed", count(live.quotes, (p) => p.status === "viewed")),
         row("#/quotes", "accepted", "Accepted", count(live.quotes, (p) => p.status === "accepted")),
       ] },
       { name: "Clients", href: "#/clients", say: `${money(mrr)}/mo recurring`, rows: [

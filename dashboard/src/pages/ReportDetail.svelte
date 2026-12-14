@@ -1,4 +1,8 @@
 <script lang="ts">
+  // One report, open in the reports workspace. It leads with the next step in
+  // plain words and its buttons (check the failures, let it send, hold it),
+  // then the editors as tabs, with the PDF preview beside them when the pane
+  // is wide enough and as the first tab when it is not.
   import Icon from "../components/Icon.svelte";
   import { onDestroy, tick } from "svelte";
   import db from "$db";
@@ -11,18 +15,34 @@
   import ReportInternal from "../components/ReportInternal.svelte";
   import LoadState from "../components/LoadState.svelte";
   import SaveBar from "../components/SaveBar.svelte";
-  import { guardUnsaved, pageHeading } from "../lib/nav.svelte.ts";
+  import PaneHead from "../components/PaneHead.svelte";
+  import Guide from "../components/Guide.svelte";
+  import { leave } from "../lib/nav.svelte.ts";
   import { messageOf, toast } from "../lib/toast.svelte.ts";
   import { describeReport } from "../lib/activity.ts";
   import { resolveTemplate } from "../lib/template.ts";
   import { dateTime, shortDate } from "../lib/format.ts";
   import { failureList } from "../lib/failures.ts";
   import { ms } from "../lib/motion.ts";
-  import { blankComputer, contentProblem, dashFields, isLeftOff, parseEmails, periodLabel, recalcKpis, reportActions, reportState, sendNowText, withName } from "../lib/reports.ts";
-  import { TONES, type AuditEntry, type Client, type Report, type ReportContent, type ReportPage, type ReportPatch, type ReportSettings, type Tone, type UnifiStatus } from "../lib/types.ts";
+  import { REPORT_STATUS_LABEL, blankComputer, contentProblem, countdown, dashFields, isLeftOff, parseEmails, periodLabel, recalcKpis, reportActions, reportState, sendNowText, withName } from "../lib/reports.ts";
+  import { reportGuide, reportMoves, whenLine } from "../lib/reportsFlow.ts";
+  import type { GuideAction } from "../lib/pipeline.ts";
+  import { reportsView } from "../lib/view.svelte.ts";
+  import { TONES, type AuditEntry, type Client, type Report, type ReportContent, type ReportPage, type ReportPatch, type ReportSettings, type ReportStatus, type Tone, type UnifiStatus } from "../lib/types.ts";
 
-  /** tab: open on this tab (from the link's ?tab=), e.g. internal from the Reports list's failures. */
-  let { id, tab: startTab = "" }: { id: string; tab?: string } = $props();
+  let { id, tab: startTab = "", back, known = true, onchanged, ondirty }: {
+    id: string;
+    /** Open on this tab (from the link's ?tab=), e.g. internal from a link to a report's failures. */
+    tab?: string;
+    /** The way back to the list, shown on a narrow screen. */
+    back: { href: string; label: string };
+    /** False when the workspace knows this report is gone. */
+    known?: boolean;
+    /** After anything that changes the report: the list reloads. */
+    onchanged?: () => void;
+    /** Told whenever unsaved edits start or end, so the workspace keeps this report open while there are some. */
+    ondirty?: (dirty: boolean) => void;
+  } = $props();
 
   let report = $state<Report | null | undefined>(undefined);
   /** The report's client, for its always leave off list. */
@@ -50,16 +70,21 @@
   let json = $state("");
   let jsonError = $state("");
 
-  // The page's sections, as tabs. The last one you used is remembered in this browser.
-  type TabId = "internal" | "text" | "computers" | "email" | "unifi" | "history" | "advanced";
-  const TAB_IDS: TabId[] = ["internal", "text", "computers", "email", "unifi", "history", "advanced"];
+  // The report's sections, as tabs. The last one you used is remembered in this browser.
+  type TabId = "preview" | "internal" | "text" | "computers" | "email" | "unifi" | "history" | "advanced";
+  const TAB_IDS: TabId[] = ["preview", "internal", "text", "computers", "email", "unifi", "history", "advanced"];
   function savedTab(): TabId {
     try {
       const t = localStorage.getItem("report.tab");
       if (t && (TAB_IDS as string[]).includes(t)) return t as TabId;
     } catch { /* storage off: start on the first tab */ }
-    return "text";
+    return "preview";
   }
+  // The pane's width decides where the preview lives: beside the editors when
+  // there is room for both (the same 1080px the layout's container query
+  // uses), otherwise as the first tab.
+  let paneWidth = $state(0);
+  const split = $derived(paneWidth >= 1080);
   let tab = $state<TabId>(savedTab());
   function pick(t: TabId) {
     tab = t;
@@ -163,6 +188,7 @@
   // Failures still to check (Internal tab), counted on its tab and in a notice.
   const openFailures = $derived(report ? failureList(report.data, report.failure_notes).filter((f) => !f.note).length : 0);
   const TABS = $derived<{ id: TabId; label: string; dirty: boolean; count?: number }[]>([
+    ...(split ? [] : [{ id: "preview" as const, label: "Preview", dirty: false }]),
     { id: "internal", label: "Internal", dirty: false, count: openFailures },
     { id: "text", label: "Report text", dirty: textDirty },
     { id: "computers", label: "Computers", dirty: compsDirty },
@@ -171,6 +197,8 @@
     { id: "history", label: "History", dirty: false },
     { id: "advanced", label: "Advanced", dirty: false },
   ]);
+  // With the preview beside the editors there is no Preview tab; the report text shows in its place.
+  const showing = $derived<TabId>(split && tab === "preview" ? "text" : tab);
   // Arrow keys, Home and End move between tabs (and show them).
   async function tabKey(e: KeyboardEvent, i: number) {
     const n = TABS.length;
@@ -193,11 +221,45 @@
     return "Network device";
   }
 
-  // Leaving with unsaved edits: ask first (moving around the app, and closing the tab).
-  guardUnsaved(() => dirty, () => confirm.ask({ title: "Leave without saving?", body: "Your edits to this report haven't been saved.", action: "Leave", danger: true }));
-  // A new edit clears what the last Save said.
+  // Leaving with unsaved edits: ask first. That covers every way out of this
+  // report (another row, a stage, the pager, the way back, another page,
+  // closing the tab), because each is a move to another address. The workspace
+  // also keeps this report open while it has edits (ondirty), so a change in
+  // the list can't swap it out.
+  let rearm = $state(0);
+  $effect(() => {
+    void rearm;
+    if (!dirty) return;
+    const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", onUnload);
+    const ask = async () => {
+      // A move to this report's own address (its row, or one of its tabs) leaves nothing behind.
+      // The router drops the guard after a yes, so set it again once it has.
+      if (location.hash.split("?")[0] === `#/reports/${id}`) {
+        setTimeout(() => rearm++);
+        return true;
+      }
+      const ok = await confirm.ask({ title: "Leave without saving?", body: "Your edits to this report haven't been saved.", action: "Leave", danger: true });
+      // Leaving lets the edits go, so the next report can open in this one's place.
+      if (ok) discard();
+      return ok;
+    };
+    leave.guard = ask;
+    return () => {
+      window.removeEventListener("beforeunload", onUnload);
+      if (leave.guard === ask) leave.guard = null;
+    };
+  });
+  $effect(() => { ondirty?.(dirty); });
+  onDestroy(() => ondirty?.(false));
+  // A new edit clears what the last Save said; otherwise it fades by itself.
   $effect(() => {
     if (dirty) saveDone = "";
+  });
+  $effect(() => {
+    if (!saveDone) return;
+    const t = setTimeout(() => (saveDone = ""), 12_000);
+    return () => clearTimeout(t);
   });
 
   async function act(fn: () => Promise<unknown>, ok: string) {
@@ -210,6 +272,7 @@
     } finally {
       busy = false;
       await load();
+      onchanged?.();
     }
   }
 
@@ -301,6 +364,7 @@
       }
       await load(true);
       saveDone = done;
+      onchanged?.();
     } catch (e) {
       saveError = messageOf(e, "Couldn't save. Try again.");
     } finally {
@@ -326,11 +390,57 @@
     await act(() => db.reportAction(id, "copy"), "A copy is on its way to henry@cyberx.la. It arrives in a minute or two.");
   }
   const setStatus = (status: Report["status"], ok: string) => act(() => db.updateReport(id, { status }), ok);
-  // The less common actions, behind the More button in the header.
-  const moreItems = $derived<MenuItem[]>([
-    ...(can?.cancel ? [{ label: "Cancel report", onselect: cancelReport }] : []),
-    ...(can?.remove ? [{ label: "Delete report", danger: true, onselect: remove }] : []),
-  ]);
+  const hold = () => setStatus("held", "On hold. It won't send until you resume it.");
+  const resume = () => setStatus("scheduled", report && Date.parse(report.send_at) > Date.now() ? `Scheduled. It sends ${countdown(report.send_at)}.` : "Scheduled.");
+  const archive = () => act(() => db.clearReports([id], true), "Archived. Find it under Archived.");
+  const restore = () => act(() => db.clearReports([id], false), "Restored. It's back on the Reports list.");
+
+  // The next step, and everything it can lead to. The guide and the menu share one list of actions.
+  const guide = $derived(report ? reportGuide(report, { now, mode: settings?.mode, open: openFailures }) : null);
+  function run(a: Pick<GuideAction, "act">) {
+    if (a.act === "failures") showInternal();
+    else if (a.act === "send") sendNow();
+    else if (a.act === "copy") sendCopy();
+    else if (a.act === "hold") hold();
+    else if (a.act === "resume") resume();
+    else if (a.act === "marksent") markSent();
+    else if (a.act === "marknotsent") markNotSent();
+    else if (a.act === "cancel") cancelReport();
+    else if (a.act === "archive") archive();
+    else if (a.act === "restore") restore();
+    else if (a.act === "pdf") download("client");
+    else if (a.act === "internalpdf") download("internal");
+    else if (a.act === "delete") remove();
+  }
+  // Everything secondary, behind the More button: what the status allows and the next step doesn't already show.
+  const more = $derived.by((): MenuItem[] => {
+    if (!can || !guide) return [];
+    const all: { act: string; label: string; on: boolean; danger?: boolean }[] = [
+      { act: "send", label: "Send now", on: can.sendNow },
+      { act: "copy", label: "Send me a copy", on: true },
+      { act: "hold", label: "Hold", on: can.hold },
+      { act: "resume", label: "Resume", on: can.resume },
+      { act: "marksent", label: "Mark as sent", on: can.markSent },
+      { act: "marknotsent", label: "Mark as not sent", on: can.markNotSent },
+      { act: "pdf", label: "Download PDF", on: true },
+      { act: "internalpdf", label: "Download internal PDF", on: true },
+      { act: "cancel", label: "Cancel report", on: can.cancel },
+      { act: "archive", label: "Archive", on: can.clear },
+      { act: "restore", label: "Restore", on: can.restore },
+      { act: "delete", label: "Delete report", on: can.remove, danger: true },
+    ];
+    return all.filter((x) => x.on && !guide.actions.some((g) => g.act === x.act)).map((x) => ({ label: x.label, danger: x.danger, onselect: () => run(x) }));
+  });
+  // The status, in the corner of the next step, to move the report by hand.
+  const moves = $derived(report ? reportMoves(report, now) : []);
+  async function moveTo(el: HTMLSelectElement) {
+    const to = el.value as ReportStatus;
+    if (to === "held") await hold();
+    else if (to === "scheduled") await resume();
+    else if (to === "cancelled") await cancelReport();
+    // Turned down, or it didn't go through: show where the report really stands.
+    if (report) el.value = report.status;
+  }
   async function cancelReport() {
     if (await confirm.ask({ title: "Cancel this report?", body: "It won't send. You can put it back on hold later.", action: "Cancel report", danger: true }))
       await setStatus("cancelled", "Cancelled. It won't send.");
@@ -355,7 +465,8 @@
       await db.deleteReport(id);
       base = { content: JSON.stringify(draft), ...mail };
       toast.success("Report deleted.");
-      location.hash = "#/reports";
+      onchanged?.();
+      location.hash = back.href;
     } catch (e) {
       toast.error(messageOf(e, "Couldn't delete this report."));
     }
@@ -505,69 +616,64 @@
   const pretty = (path: string) => path.replace(/^report\./, "").replace(/^email\.body$/, "email body").replace(/^email\.subject$/, "email subject");
 </script>
 
-<a class="back" href="#/reports"><Icon name="arrow-left" size={14} /> All reports</a>
-
+<div class="rd" bind:clientWidth={paneWidth}>
 {#if report === undefined}
-  <LoadState error={loadError} what="this report" onretry={() => { loadError = ""; load(true); }} />
-{:else if report === null || !draft || !st || !can}
-  <p class="empty">This report doesn't exist or was deleted.</p>
+  <div class="pane"><LoadState error={loadError} what="this report" onretry={() => { loadError = ""; load(true); }} /></div>
+{:else if report === null || !known || !draft || !st || !can || !guide}
+  <div class="pane"><a class="back" href={back.href}><Icon name="arrow-left" size={14} /> {back.label}</a><p class="empty">This report doesn't exist or was deleted.</p></div>
 {:else}
-  <header class="head">
-    <div class="title">
-      <p class="eyebrow">{periodLabel(report)} · {report.period_key} · generated {dateTime(report.created_at)}</p>
-      <h1 use:pageHeading>{report.client_name}</h1>
-      <div class="state">
-        <ReportPill label={st.label} tone={st.tone} test={report.is_test} />
-        <span class="muted">{st.note}</span>
+  <div class="pane">
+    <PaneHead title={report.client_name} {back} view={reportsView} {id} base="#/reports/" noun="report" items={more}>
+      <p class="contact">
+        <span>{periodLabel(report)}</span>
+        <span>Made {dateTime(report.created_at)}</span>
+        {#if report.is_test}<span class="tag warn">Test</span>{/if}
+        {#if report.cleared_at}<span class="tag">Archived</span>{/if}
+      </p>
+      {#snippet value()}
+        <span class="status"><ReportPill label={st.label} tone={st.tone} /></span>
+        <span class="when muted num">{whenLine(report!, now)}</span>
+      {/snippet}
+    </PaneHead>
+
+    <Guide {guide} onact={run} {busy}>
+      {#if moves.length > 1}
+        <label for="report-status">Status</label>
+        <select id="report-status" class="standsel" value={report.status} disabled={busy} onchange={(e) => moveTo(e.currentTarget)}>
+          {#each moves as s (s)}<option value={s}>{REPORT_STATUS_LABEL[s]}</option>{/each}
+        </select>
+      {/if}
+    </Guide>
+
+    {#if report.warnings.length || changedElsewhere || dashes.length}
+      <div class="notes">
+        {#if report.warnings.length}
+          <div class="callout warn" role="note"><strong>Check before sending</strong>{#each report.warnings as w (w)}<p>{w}</p>{/each}</div>
+        {/if}
+        {#if changedElsewhere}
+          <div class="callout warn" role="alert"><strong>This report changed somewhere else</strong> <p>Saving now replaces that change with yours. <button class="linkbtn" onclick={() => report && takeDrafts(report)}>Load the latest instead</button></p></div>
+        {/if}
+        {#if dashes.length}
+          <div class="callout warn" role="note"><strong>Dashes found</strong> <p>House rule: no dashes as punctuation. Check {dashes.map(pretty).join(", ")}.</p></div>
+        {/if}
       </div>
-    </div>
-    <div class="acts">
-      {#if can.hold}<button class="btn" disabled={busy} onclick={() => setStatus("held", "On hold. It won't send until you resume it.")}>Hold</button>{/if}
-      {#if can.resume}<button class="btn" disabled={busy} onclick={() => setStatus("scheduled", "Scheduled.")}>Resume</button>{/if}
-      <button class="btn" disabled={busy || dirty} onclick={sendCopy}>Send me a copy</button>
-      {#if can.sendNow}<button class="btn primary" disabled={busy || dirty} onclick={sendNow}>Send now</button>{/if}
-      {#if can.markSent}<button class="btn" disabled={busy} onclick={markSent}>Mark as sent</button>{/if}
-      {#if can.markNotSent}<button class="btn" disabled={busy} onclick={markNotSent}>Mark as not sent</button>{/if}
-      {#if moreItems.length}<Menu label="More actions for this report" items={moreItems} />{/if}
-    </div>
-  </header>
+    {/if}
 
-  {#if openFailures && tab !== "internal"}
-    <div class="callout warn" role="note"><strong>{openFailures} {openFailures === 1 ? "failure" : "failures"} to check</strong> <p>On the internal side of this report. <button class="linkbtn" onclick={showInternal}>See them on the Internal tab</button></p></div>
-  {/if}
-  {#if report.warnings.length}
-    <div class="callout warn" role="note"><strong>Check before sending</strong>{#each report.warnings as w (w)}<p>{w}</p>{/each}</div>
-  {/if}
-  {#if report.status === "sent"}
-    <div class="callout" role="note"><strong>This is what went out.</strong> <p>Sent {report.sent_at ? dateTime(report.sent_at) : ""} to {report.recipients.join(", ")}{report.cc.length ? `, cc ${report.cc.join(", ")}` : ""}. Sent reports can't be changed.</p></div>
-  {:else if report.status === "sending"}
-    <div class="callout warn" role="note"><strong>Sending.</strong> <p>It can't be edited while it goes out. If it doesn't finish, look in Sent Items of reports@cyberx.la for the subject below, then Mark as sent or Mark as not sent.</p></div>
-  {/if}
-  {#if report.cleared_at}
-    <div class="callout" role="note"><strong>Archived</strong> <p>It's kept; it just doesn't show in the Reports list. <button class="linkbtn" disabled={busy} onclick={() => act(() => db.clearReports([id], false), "Restored. It's back on the Reports list.")}>Restore it</button></p></div>
-  {/if}
-  {#if changedElsewhere}
-    <div class="callout warn" role="alert"><strong>This report changed somewhere else</strong> <p>Saving now replaces that change with yours. <button class="linkbtn" onclick={() => report && takeDrafts(report)}>Load the latest instead</button></p></div>
-  {/if}
-  {#if dashes.length}
-    <div class="callout warn" role="note"><strong>Dashes found</strong> <p>House rule: no dashes as punctuation. Check {dashes.map(pretty).join(", ")}.</p></div>
-  {/if}
-
-  <div class="cols">
+    <div class="rcols">
     <div class="main">
       <div class="tabs" role="tablist" aria-label="Report sections">
         {#each TABS as t, i (t.id)}
-          <button type="button" role="tab" id="tab-{t.id}" aria-selected={tab === t.id} aria-controls="panel-{t.id}" tabindex={tab === t.id ? 0 : -1} onclick={() => pick(t.id)} onkeydown={(e) => tabKey(e, i)}>
+          <button type="button" role="tab" id="tab-{t.id}" aria-selected={showing === t.id} aria-controls="panel-{t.id}" tabindex={showing === t.id ? 0 : -1} onclick={() => pick(t.id)} onkeydown={(e) => tabKey(e, i)}>
             {t.label}{#if t.count}<span class="count" aria-hidden="true">{t.count}</span><span class="sr-only">{" "}({t.count} {t.count === 1 ? "failure" : "failures"} to check)</span>{/if}{#if t.dirty}<span class="dot" aria-hidden="true"></span><span class="sr-only"> (unsaved changes)</span>{/if}
           </button>
         {/each}
       </div>
 
-      <div role="tabpanel" id="panel-internal" aria-labelledby="tab-internal" class="panel" hidden={tab !== "internal"}>
+      <div role="tabpanel" id="panel-internal" aria-labelledby="tab-internal" class="panel" hidden={showing !== "internal"}>
         <ReportInternal {report} content={draft} onchanged={() => load()} oncomputer={showComputer} ondownload={() => download("internal")} />
       </div>
 
-      <div role="tabpanel" id="panel-text" aria-labelledby="tab-text" class="panel" hidden={tab !== "text"}>
+      <div role="tabpanel" id="panel-text" aria-labelledby="tab-text" class="panel" hidden={showing !== "text"}>
         <fieldset class="plain" disabled={locked || busy}>
             <section class="card">
               <div class="card-head"><h2>Top of the report</h2></div>
@@ -680,7 +786,7 @@
         </fieldset>
       </div>
 
-      <div role="tabpanel" id="panel-computers" aria-labelledby="tab-computers" class="panel" hidden={tab !== "computers"}>
+      <div role="tabpanel" id="panel-computers" aria-labelledby="tab-computers" class="panel" hidden={showing !== "computers"}>
         <fieldset class="plain" disabled={locked || busy}>
             <section class="card">
               <div class="card-head"><h2>Computers and updates</h2><button type="button" class="btn sm" onclick={() => draft!.computers.list.push(blankComputer())}>Add computer</button></div>
@@ -761,7 +867,7 @@
         </fieldset>
       </div>
 
-      <div role="tabpanel" id="panel-email" aria-labelledby="tab-email" class="panel" hidden={tab !== "email"}>
+      <div role="tabpanel" id="panel-email" aria-labelledby="tab-email" class="panel" hidden={showing !== "email"}>
         <fieldset class="plain" disabled={locked || busy}>
             <section class="card">
               <div class="card-head"><h2>Email</h2><span class="sub">{settings?.mode === "live" && !report.is_test ? "Goes to the client" : "Preview: goes to you, tagged for these addresses"}</span></div>
@@ -776,7 +882,7 @@
         </fieldset>
       </div>
 
-      <div role="tabpanel" id="panel-unifi" aria-labelledby="tab-unifi" class="panel" hidden={tab !== "unifi"}>
+      <div role="tabpanel" id="panel-unifi" aria-labelledby="tab-unifi" class="panel" hidden={showing !== "unifi"}>
         <section class="card">
           <div class="card-head"><h2>UniFi</h2>{#if unifi}<span class="sub">Last checked {dateTime(unifi.checked_at)}</span>{/if}</div>
           {#if !client?.unifi_console}
@@ -829,11 +935,11 @@
         </section>
       </div>
 
-      <div role="tabpanel" id="panel-history" aria-labelledby="tab-history" class="panel" hidden={tab !== "history"}>
+      <div role="tabpanel" id="panel-history" aria-labelledby="tab-history" class="panel" hidden={showing !== "history"}>
         <ActivityCard title="History" activity={history} describe={describeReport} empty="Nothing yet." note={(a) => (a.actor_role === "report_writer" ? " · automatic" : "")} />
       </div>
 
-      <div role="tabpanel" id="panel-advanced" aria-labelledby="tab-advanced" class="panel" hidden={tab !== "advanced"}>
+      <div role="tabpanel" id="panel-advanced" aria-labelledby="tab-advanced" class="panel" hidden={showing !== "advanced"}>
         <fieldset class="plain" disabled={locked || busy}>
             <section class="card">
               <details ontoggle={(e) => (e.currentTarget as HTMLDetailsElement).open && loadJson()}>
@@ -857,7 +963,8 @@
 
     </div>
 
-    <aside class="side">
+    <!-- The preview: beside the editors when the pane is wide, the first tab when it is not. -->
+    <div class="side" id="panel-preview" role={split ? undefined : "tabpanel"} aria-labelledby={split ? undefined : "tab-preview"} hidden={!split && showing !== "preview"}>
       <section class="card preview">
         <div class="card-head">
           <h2>Preview</h2>
@@ -867,13 +974,7 @@
         </div>
         {#if report.render_error && rendering}
           <p class="error">The PDF couldn't be built: {report.render_error}</p>
-          <button class="btn sm" disabled={busy} onclick={retryRender}>Try again</button>
-        {/if}
-        {#if !locked}
-          <div class="rebuild">
-            <button class="btn sm" disabled={busy || rebuilding || rendering} onclick={rebuildPdf}>{rebuilding || rendering ? "Rebuilding…" : "Rebuild PDF"}</button>
-            <span class="hint">Builds the PDF and preview again from this report as saved.</span>
-          </div>
+          <div><button class="btn sm" disabled={busy} onclick={retryRender}>Try again</button></div>
         {/if}
         {#if pages.length}
           <div class="pages" class:stale={rendering || rebuilding} role="region" aria-label="Preview pages">
@@ -893,44 +994,55 @@
         <div class="dl">
           <button class="btn sm" onclick={() => download("client")}>Download PDF</button>
           <button class="btn sm ghost" onclick={() => download("internal")}>Internal PDF</button>
+          {#if !locked}<button class="btn sm ghost" disabled={busy || rebuilding || rendering} aria-describedby="rebuild-hint" onclick={rebuildPdf}>{rebuilding || rendering ? "Rebuilding…" : "Rebuild PDF"}</button>{/if}
         </div>
-
+        {#if !locked}<p id="rebuild-hint" class="hint">Rebuild PDF builds the PDF and preview again from this report as saved.</p>{/if}
       </section>
-    </aside>
-  </div>
+    </div>
+    </div>
 
-  {#if !locked}
-    <!-- Always on screen while the report can be edited, so Save is easy to find. -->
-    <SaveBar {dirty} {busy} error={saveError} done={saveDone} onsave={save} ondiscard={discard}
-      label={contentDirty ? "Save and rebuild PDF" : "Save"}
-      hint={`Unsaved changes${contentDirty ? ". Saving rebuilds the PDF (about a minute)." : ""}`} />
-  {/if}
+    {#if !locked && (dirty || saveError || saveDone)}
+      <!-- At the foot of the pane while there is something to save, or something to say about the last save. -->
+      <SaveBar {dirty} {busy} error={saveError} done={saveDone} onsave={save} ondiscard={discard}
+        label={contentDirty ? "Save and rebuild PDF" : "Save"}
+        hint={`Unsaved changes${contentDirty ? ". Saving rebuilds the PDF (about a minute)." : ""}`} />
+    {/if}
+  </div>
 {/if}
+</div>
 
 <Confirm bind:this={confirm} />
 {#if report}<PageLightbox bind:this={lightbox} {pages} title={`${report.client_name}, ${report.period === "weekly" ? "weekly" : "monthly"} report`} />{/if}
 
 <style>
-  .back { display: inline-block; font-size: var(--fs-sm); color: var(--muted); text-decoration: none; margin-bottom: 16px; }
-  .back:hover { color: var(--text); }
-  .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
-  .title { min-width: 0; }
-  h1 { font-size: var(--fs-2xl); letter-spacing: -0.035em; line-height: 1.1; margin: 4px 0 10px; overflow-wrap: anywhere; }
-  .state { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: var(--fs-md); }
-  .state .muted { color: var(--text-2); }
-  .acts { display: flex; flex-wrap: wrap; gap: 8px; }
-  .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 420px); gap: 16px; align-items: start; }
+  .status { display: block; }
+  .when { display: block; margin-top: 2px; font-size: var(--fs-xs); }
+  .contact .tag { align-self: center; }
+  .standsel { height: var(--control-sm); padding: 0 26px 0 9px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); background-color: var(--surface-2); background-position: right 8px center; font-size: var(--fs-sm); font-weight: 550; color: var(--text); }
+  .standsel:hover:not(:disabled) { border-color: rgba(255, 255, 255, 0.24); }
+  .notes { display: flex; flex-direction: column; gap: 8px; }
+  .notes .callout { margin-bottom: 0; }
+  /* One column, with the preview as a tab, until the pane has room for the editors and the preview side by side. */
+  .rcols { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-  /* Tabs: one row that scrolls sideways on a phone rather than wrapping. */
-  .tabs { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); overflow-x: auto; scrollbar-width: thin; }
+  .side { min-width: 0; }
+  .side[hidden] { display: none; }
+  @container (min-width: 1080px) {
+    .rcols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); align-items: start; }
+    /* The preview stays in view while the editors scroll, and scrolls by itself when it is taller than the pane. */
+    .side { position: sticky; top: 12px; max-height: calc(100dvh - 150px); overflow-y: auto; border-radius: var(--radius); }
+  }
+  /* Tabs: one row that scrolls sideways rather than wrapping. */
+  .tabs { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
   .tabs [role="tab"] {
-    position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border: 0; border-radius: var(--radius-sm);
-    background: none; color: var(--text-2); font: inherit; font-size: var(--fs-md); font-weight: 600; cursor: pointer; white-space: nowrap;
+    position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px; border: 0; border-radius: var(--radius-sm);
+    background: none; color: var(--text-2); font: inherit; font-size: var(--fs-md); font-weight: 550; cursor: pointer; white-space: nowrap; transition: background 0.12s, color 0.12s;
   }
   .tabs [role="tab"]:hover { color: var(--text); background: var(--surface-2); }
-  .tabs [role="tab"][aria-selected="true"] { color: var(--ink); background: var(--lime); }
+  .tabs [role="tab"]:focus-visible { outline-offset: -2px; }
+  .tabs [role="tab"][aria-selected="true"] { color: var(--text); background: var(--surface-3); font-weight: 600; }
   .tabs .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warning); }
-  .tabs [aria-selected="true"] .dot { background: var(--ink); }
   .tabs .count { min-width: 20px; padding: 0 6px; border-radius: var(--radius-pill); background: var(--warning); color: var(--ink); font-size: var(--fs-xs); font-weight: 700; line-height: 18px; text-align: center; }
   .panel { min-width: 0; }
   .panel[hidden] { display: none; }
@@ -946,7 +1058,6 @@
   .devhead h3 .muted { font-size: var(--fs-sm); font-weight: 500; margin-left: 4px; }
   .kind { font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); margin-bottom: 2px; }
   .checknow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; border-top: 1px solid var(--line); padding-top: 12px; }
-  .side { position: sticky; top: 16px; min-width: 0; }
   fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
   fieldset.plain:disabled .card { opacity: 0.75; }
   .card { display: flex; flex-direction: column; gap: 12px; }
@@ -977,10 +1088,10 @@
   details > summary h2 { margin: 0; }
   .rowbtns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
   .reset { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding-top: 12px; flex-wrap: wrap; }
-  .preview .sub { font-size: 13px; color: var(--text-2); }
-  .pages { display: flex; flex-direction: column; gap: 10px; transition: opacity 0.3s; }
+  .preview .sub { font-size: var(--fs-sm); color: var(--text-2); }
+  /* As a tab the pages sit side by side when there is room; beside the editors they stack. */
+  .pages { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px; transition: opacity 0.3s; }
   .pages.stale { opacity: 0.55; }
-  .rebuild { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 12px; }
   /* position: relative keeps the hidden "open larger" text inside the scrolling strip on phones. */
   .pagebtn { position: relative; display: block; padding: 0; border: 0; background: none; border-radius: var(--radius-sm); cursor: zoom-in; transition: transform 0.2s var(--ease); }
   .pagebtn:hover { transform: translateY(-2px); }
@@ -988,15 +1099,12 @@
   .dl { display: flex; gap: 8px; flex-wrap: wrap; }
   .headbtns { display: flex; flex-wrap: wrap; gap: 8px; }
   .leaveoff { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-  @media (max-width: 1100px) {
-    .cols { grid-template-columns: 1fr; }
-    .side { position: static; order: -1; }
-    .pages { flex-direction: row; overflow-x: auto; scroll-snap-type: x mandatory; }
-    .pagebtn { flex: none; scroll-snap-align: start; }
-    .pages img { width: min(340px, 80vw); }
+  @media (pointer: coarse) {
+    .standsel { height: 36px; }
+    .tabs [role="tab"] { height: 40px; }
   }
+  @media (prefers-reduced-motion: reduce) { .pagebtn, .pages { transition: none; } }
   @media (max-width: 640px) {
-    h1 { font-size: var(--fs-xl); }
     .grid, .row3, .item, .upd, .facts { grid-template-columns: 1fr; }
     fieldset.cols5 { grid-template-columns: 1fr 1fr; }
     .check { min-height: 0; }
