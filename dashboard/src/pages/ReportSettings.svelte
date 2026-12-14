@@ -127,7 +127,7 @@
           {/each}
         </ul>
       {:else}
-        <p class="muted">No clients yet. Open a client and fill in its Reports card.</p>
+        <p class="muted">No clients yet. Open a client and fill in its Patch reports card.</p>
       {/if}
       {#if off}<p class="hint">{off} other {off === 1 ? "client doesn't" : "clients don't"} get reports.</p>{/if}
     </section>

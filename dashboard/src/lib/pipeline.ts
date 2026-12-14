@@ -128,7 +128,7 @@ export function attention(d: { leads: Lead[]; clients: Client[]; proposals: Prop
   const one = <T,>(list: T[], href: (x: T) => string, all: string) => (list.length === 1 ? href(list[0]!) : all);
 
   const changes = quotes.filter((p) => p.status === "changes_requested");
-  if (changes.length) out.push({ key: "changes", count: changes.length, title: changes.length === 1 ? "A client asked for changes to a quote" : `${changes.length} quotes have changes requested`, detail: names(changes.map(owner)), href: one(changes, (p) => `#/quotes/${p.id}`, "#/quotes"), action: "Revise" });
+  if (changes.length) out.push({ key: "changes", count: changes.length, title: changes.length === 1 ? "A client asked for changes to a quote" : `${changes.length} quotes have changes requested`, detail: names(changes.map(owner)), href: one(changes, (p) => `#/quotes/${p.id}`, "#/quotes?stage=changes_requested"), action: "Revise" });
 
   const fresh = leads.filter((l) => l.status === "new");
   if (fresh.length) out.push({ key: "new-leads", count: fresh.length, title: fresh.length === 1 ? "1 new lead to contact" : `${fresh.length} new leads to contact`, detail: names(fresh.map((l) => l.company || l.name)), href: one(fresh, (l) => `#/leads/${l.id}`, "#/leads?stage=new"), action: "Reach out" });
@@ -137,7 +137,7 @@ export function attention(d: { leads: Lead[]; clients: Client[]; proposals: Prop
   if (replied.length) out.push({ key: "replied", count: replied.length, title: replied.length === 1 ? "A prospect replied" : `${replied.length} prospects replied`, detail: names(replied.map((p) => p.business_name)), href: one(replied, (p) => `#/prospects/${p.id}`, "#/prospects?stage=responded"), action: "Convert to lead" });
 
   const drafts = quotes.filter((p) => p.status === "draft");
-  if (drafts.length) out.push({ key: "drafts", count: drafts.length, title: drafts.length === 1 ? "1 quote is still a draft" : `${drafts.length} quotes are still drafts`, detail: names(drafts.map(owner)), href: one(drafts, (p) => `#/quotes/${p.id}`, "#/quotes"), action: "Finish and send" });
+  if (drafts.length) out.push({ key: "drafts", count: drafts.length, title: drafts.length === 1 ? "1 quote is still a draft" : `${drafts.length} quotes are still drafts`, detail: names(drafts.map(owner)), href: one(drafts, (p) => `#/quotes/${p.id}`, "#/quotes?stage=draft"), action: "Finish and send" });
 
   const noQuote = leads.filter((l) => l.status === "contacted" && !quotes.some((p) => p.lead_id === l.id));
   if (noQuote.length) out.push({ key: "to-quote", count: noQuote.length, title: noQuote.length === 1 ? "1 contacted lead has no quote yet" : `${noQuote.length} contacted leads have no quote yet`, detail: names(noQuote.map((l) => l.company || l.name)), href: one(noQuote, (l) => `#/leads/${l.id}`, "#/leads?stage=contacted"), action: "Create quote" });

@@ -56,6 +56,7 @@
   async function load() {
     try {
       [rows, settings] = await Promise.all([db.reports(), db.reportSettings()]);
+      now = Date.now();
       loaded = true;
       loadError = "";
     } catch (e) {
@@ -115,9 +116,17 @@
   // the next one in the stage takes its place), keep the keyboard in the pane.
   let pane = $state<HTMLElement | null>(null);
   let wasOpen: string | null = null;
+  // A button that goes busy lets go of the focus without it landing anywhere, so remember where it last was.
+  let inPane = false;
+  $effect(() => {
+    const on = (e: FocusEvent) => (inPane = !!pane?.contains(e.target as Node));
+    document.addEventListener("focusin", on);
+    return () => document.removeEventListener("focusin", on);
+  });
   $effect.pre(() => {
     const next = openId;
-    if (wasOpen && next && next !== wasOpen && !selected && pane?.contains(document.activeElement)) arrival.pending = true;
+    const a = document.activeElement;
+    if (wasOpen && next && next !== wasOpen && !selected && inPane && (!a || a === document.body || pane?.contains(a))) arrival.pending = true;
     wasOpen = next;
   });
 
@@ -262,7 +271,7 @@
               {@const note = reportNote(r, now)}
               <li class="ws-row">
                 <a href="#/reports/{r.id}" aria-current={openId === r.id ? "true" : undefined}>
-                  <span class="nm">{r.client_name}{#if r.is_test && (q || at !== "tests")}<span class="tag warn test">Test</span>{/if}</span>
+                  <span class="nm">{r.client_name}{#if r.is_test && (q || at !== "tests")}{" "}<span class="tag warn test">Test</span>{/if}</span>
                   <span class="sb">{line(r)}</span>
                   <span class="rt">
                     {#if note}<span class="tag {note.tone}">{note.text}</span>{/if}
@@ -308,6 +317,8 @@
   .mode.live i { background: var(--lime); }
   .mode.live span { color: var(--text); }
   .mode a { color: var(--text); text-decoration: underline; text-decoration-color: var(--lime); text-underline-offset: 3px; }
+  /* Screen reader only text is absolutely placed. Anchoring it to the list and the pane keeps it inside their scroll, so it can't make the whole page scroll. */
+  .ws-list, .ws-pane { position: relative; }
   .ws-wait { padding: 8px 20px 24px; }
   .ws-listhead .btn { align-self: flex-start; }
   .bulk { display: flex; flex-wrap: wrap; gap: 6px; }

@@ -126,6 +126,8 @@
   async function load(fresh = false) {
     try {
       const [r, s, h] = await Promise.all([db.report(id), db.reportSettings(), db.reportActivity(id)]);
+      // What a report says depends on the time, so the clock is read again with each load.
+      now = Date.now();
       report = r;
       settings = s;
       history = h;
@@ -886,7 +888,7 @@
         <section class="card">
           <div class="card-head"><h2>UniFi</h2>{#if unifi}<span class="sub">Last checked {dateTime(unifi.checked_at)}</span>{/if}</div>
           {#if !client?.unifi_console}
-            <p class="muted">No UniFi console is set for {report.client_name}. Add it on <a href="#/clients/{report.client_id}">{report.client_name}'s page</a>, in the Reports card.</p>
+            <p class="muted">No UniFi console is set for {report.client_name}. Add it on <a href="#/clients/{report.client_id}">{report.client_name}'s page</a>, in the Patch reports card.</p>
           {:else}
             {#if !unifiLoaded}
               <p class="muted">Loading…</p>

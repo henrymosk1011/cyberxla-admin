@@ -75,7 +75,7 @@ export function reportNote(r: FlowRow, now = Date.now(), open = openFailures(r))
 export function whenLine(r: FlowRow, now = Date.now()): string {
   if (r.status === "sent") return dateTime(r.sent_at ?? r.send_at);
   if (r.status === "sending") return r.claimed_at ? `Started ${dateTime(r.claimed_at)}` : "Going out now";
-  if (new Date(r.send_at).getTime() <= now) return `Was due ${sendDay(r.send_at)}`;
+  if (new Date(r.send_at).getTime() <= now) return r.status === "scheduled" && !r.is_test && !trouble(r, now) ? "Due now" : `Was due ${sendDay(r.send_at)}`;
   return r.status === "scheduled" && !r.is_test ? `Sends ${sendDay(r.send_at)}` : `Send time ${sendDay(r.send_at)}`;
 }
 
@@ -159,6 +159,8 @@ export function reportGuide(r: FlowRow, ctx: { now?: number; mode?: "preview" | 
   const t = trouble(r, now);
   if (t === "missed") return withReview({ title: "Missed its send time", say: `It was due ${due} and will not go out on its own. Send now sends it, ${who}.`, actions: [A.send("primary"), A.cancel] });
   if (t === "late") return withReview({ title: `Late. It was due ${due}`, say: "The next hourly send run (Mondays until 3 PM) picks it up, or send it now.", actions: [A.send("primary"), A.hold] });
+  // Its time has come (or Send now was pressed) and the send run is about to take it.
+  if (new Date(r.send_at).getTime() <= now) return { title: "Going out on the next send run", say: `Its send time has come, so it goes out ${who} and shows Sent in a minute or two. Hold stops it if it has not started.`, actions: open > 0 ? [A.review(open), A.hold] : [A.hold] };
   if (open > 0) return { title: `Check ${failures(open)} before this sends`, say: `It sends ${due} (${countdown(r.send_at, now)}), ${who}, whether or not they are checked. Mark each one Fixed or Not a problem.`, actions: [A.review(open, "primary"), A.hold] };
   return { title: `Ready. Sends ${due}`, say: `That is ${countdown(r.send_at, now)}, ${who}. Nothing more to do unless you want to change it.`, actions: [A.send(), A.copy, A.hold] };
 }

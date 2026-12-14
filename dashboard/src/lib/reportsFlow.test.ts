@@ -176,3 +176,17 @@ test("the line under the status", () => {
   assert.match(whenLine(row({ status: "sending", claimed_at: at(-2) }), NOW), /^Started /);
   assert.doesNotMatch(whenLine(row({ status: "sent", sent_at: at(-3) }), NOW), /Sends|due/);
 });
+
+test("due now: its time has come and the send run takes it", () => {
+  const due = row({ send_at: at(-5) });
+  assert.equal(trouble(due, NOW), null);
+  assert.equal(reportStage(due, NOW), "scheduled");
+  const g = reportGuide(due, ctx);
+  assert.equal(g.title, "Going out on the next send run");
+  assert.deepEqual(labels(due), ["Hold"]);
+  assert.equal(whenLine(due, NOW), "Due now");
+  // Failures are still worth a look while it waits.
+  assert.deepEqual(labels(row({ send_at: at(-5), failure_count: 3 })), ["Review 3 failures", "Hold"]);
+  // Past the grace it is late, and says when it was due.
+  assert.match(whenLine(row({ send_at: at(-3 * 60) }), NOW), /^Was due /);
+});
