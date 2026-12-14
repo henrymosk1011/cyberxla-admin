@@ -449,6 +449,14 @@ const db: Db = {
     l.status = status; l.updated_at = new Date().toISOString();
     listeners.forEach((cb) => cb({ table: "leads", type: "UPDATE", row: l }));
   },
+  async updateLead(id, patch) {
+    const l = leads.find((x) => x.id === id)!;
+    const email = patch.email?.trim().toLowerCase();
+    if (email && leads.some((x) => x.id !== id && x.email.toLowerCase() === email)) throw new Error("Another lead already uses that email.");
+    log("leads", "update", id, { status: l.status }, { status: l.status });
+    Object.assign(l, patch, email ? { email } : {}, { updated_at: new Date().toISOString() });
+    changed("leads", l);
+  },
   async setQuoteStatus(id, status: QuoteStatus) {
     const q = quotes.find((q) => q.id === id)!;
     log("quotes", "update", q.id, { status: q.status, lead_id: q.lead_id }, { status, lead_id: q.lead_id });

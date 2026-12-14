@@ -37,7 +37,7 @@
 <style>
   .kpi { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   .value { font-size: var(--fs-2xl); font-weight: 650; letter-spacing: -0.03em; line-height: 1.1; }
-  .hero .value { font-size: var(--fs-display); letter-spacing: -0.045em; color: var(--lime); }
+  .hero .value { font-size: var(--fs-display); letter-spacing: -0.045em; }
   .foot { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: var(--fs-sm); color: var(--muted); }
   .delta { font-weight: 600; color: var(--text-2); }
   .delta.up { color: var(--good-text); }

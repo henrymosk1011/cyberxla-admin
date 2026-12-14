@@ -1,170 +1,220 @@
 <script lang="ts">
-  import StatusPill from "../components/StatusPill.svelte";
+  // The leads pipeline. One list, grouped by stage in the order a lead moves
+  // through it, so there is nothing to filter: open work is on top, finished
+  // work is folded below. Every row carries its next step as a button.
+  import db from "$db";
+  import Icon from "../components/Icon.svelte";
+  import Menu, { type MenuItem } from "../components/Menu.svelte";
+  import Confirm from "../components/Confirm.svelte";
   import PageHeader from "../components/PageHeader.svelte";
   import EmptyState from "../components/EmptyState.svelte";
-  import SortTh from "../components/SortTh.svelte";
-  import SortSelect from "../components/SortSelect.svelte";
-  import { by, pressed, text, type Sort, type SortDir } from "../lib/sort.ts";
   import ExportDialog from "../components/ExportDialog.svelte";
-  import { ago, money, STATUS_LABEL } from "../lib/format.ts";
-  import { LEAD_STATUSES, type Client, type Lead, type LeadStatus, type Quote } from "../lib/types.ts";
+  import LeadForm from "../components/LeadForm.svelte";
+  import { by, text } from "../lib/sort.ts";
+  import { ago, money } from "../lib/format.ts";
+  import { intent } from "../lib/nav.svelte.ts";
+  import { messageOf, toast } from "../lib/toast.svelte.ts";
+  import { LEAD_GROUPS, LEAD_LABEL, leadNext, type LeadStep } from "../lib/pipeline.ts";
+  import { leadsView as v } from "../lib/view.svelte.ts";
+  import { LEAD_STATUSES, type Client, type Lead, type LeadStatus, type ProposalRow, type Quote } from "../lib/types.ts";
 
-  let { leads, quotes, clients, view, onstatus }: {
-    leads: Lead[]; quotes: Quote[]; clients: Client[]; view: "list" | "board";
-    onstatus: (id: string, s: LeadStatus) => void;
+  let { leads, quotes, clients, proposals, view, onstatus, onchanged }: {
+    leads: Lead[]; quotes: Quote[]; clients: Client[]; proposals: ProposalRow[]; view: "list" | "board";
+    onstatus: (id: string, s: LeadStatus) => void | Promise<void>;
+    onchanged: () => void;
   } = $props();
 
-  let q = $state("");
-  let filter = $state<LeadStatus | "all" | "open" | "archived">("open");
-  // Column headings sort the list: most recent activity first to start with.
-  type LeadSort = "name" | "stage" | "monthly" | "once" | "quotes" | "recent";
-  const COLUMNS: { key: LeadSort; label: string; first: SortDir; right?: boolean; hide?: "sm" }[] = [
-    { key: "name", label: "Lead", first: "asc" },
-    { key: "stage", label: "Stage", first: "asc" },
-    { key: "monthly", label: "Monthly", first: "desc", right: true },
-    { key: "once", label: "One time", first: "desc", right: true },
-    { key: "quotes", label: "Quote requests", first: "desc", right: true, hide: "sm" },
-    { key: "recent", label: "Last activity", first: "desc", right: true, hide: "sm" },
+  const SORTS = [
+    { key: "recent", label: "Last activity" },
+    { key: "value", label: "Value" },
+    { key: "name", label: "Name" },
   ];
-  let sort = $state<Sort<LeadSort>>({ key: "recent", dir: "desc" });
-  const sortBy = (k: LeadSort) => (sort = pressed(sort, k, COLUMNS.find((c) => c.key === k)!.first));
+  let exporting = $state(false);
+  let adding = $state(false);
   let dragging = $state<string | null>(null);
   let over = $state<LeadStatus | null>(null);
-  let exporting = $state(false);
+  let confirm: Confirm;
 
-  const quoteCount = $derived(quotes.reduce((m, x) => m.set(x.lead_id, (m.get(x.lead_id) ?? 0) + 1), new Map<string, number>()));
-  const archived = $derived(leads.filter((l) => l.archived_at));
-  const active = $derived(leads.filter((l) => !l.archived_at));
-  const searched = $derived(search(active));
-  const searchedArchived = $derived(search(archived));
-  function search(list: Lead[]) {
-    const s = q.trim().toLowerCase();
-    if (!s) return list;
-    return list.filter((l) => [l.name, l.company ?? "", l.email, l.phone ?? ""].some((v) => v.toLowerCase().includes(s)));
-  }
-  const counts = $derived(Object.fromEntries(LEAD_STATUSES.map((st) => [st, searched.filter((l) => l.status === st).length])) as Record<LeadStatus, number>);
-  const rows = $derived.by(() => {
-    const r = filter === "archived" ? searchedArchived : searched.filter((l) => filter === "all" || (filter === "open" ? ["new", "contacted", "proposal"].includes(l.status) : l.status === filter));
-    const cmp: Record<LeadSort, (a: Lead, b: Lead) => number> = {
-      name: (a, b) => text(a.company || a.name, b.company || b.name),
-      stage: (a, b) => LEAD_STATUSES.indexOf(a.status) - LEAD_STATUSES.indexOf(b.status),
-      monthly: (a, b) => a.value_monthly - b.value_monthly,
-      once: (a, b) => a.value_one_time - b.value_one_time,
-      quotes: (a, b) => (quoteCount.get(a.id) ?? 0) - (quoteCount.get(b.id) ?? 0),
-      recent: (a, b) => a.updated_at.localeCompare(b.updated_at),
-    };
-    const sign = sort.dir === "asc" ? 1 : -1;
-    // Ties fall back to the most recent activity.
-    return [...r].sort(by((a, b) => sign * cmp[sort.key](a, b), (a, b) => b.updated_at.localeCompare(a.updated_at)));
+  // "New lead" from the command bar opens the form here.
+  $effect(() => {
+    if (intent.do === "new") { intent.do = ""; adding = true; }
   });
-  const columns = $derived(LEAD_STATUSES.map((st) => ({ status: st, leads: searched.filter((l) => l.status === st).sort((a, b) => b.updated_at.localeCompare(a.updated_at)) })));
 
-  const open = (id: string) => (location.hash = `#/leads/${id}`);
-  function drop(st: LeadStatus) {
-    if (dragging) {
-      const l = leads.find((x) => x.id === dragging);
-      if (l && l.status !== st) onstatus(l.id, st);
+  const ctx = $derived({ clients, proposals });
+  const searched = $derived.by(() => {
+    const s = v.q.trim().toLowerCase();
+    if (!s) return leads;
+    return leads.filter((l) => [l.name, l.company ?? "", l.email, l.phone ?? ""].some((x) => x.toLowerCase().includes(s)));
+  });
+  const order = $derived.by(() => {
+    const recent = (a: Lead, b: Lead) => b.updated_at.localeCompare(a.updated_at);
+    if (v.sort === "value") return by<Lead>((a, b) => b.value_monthly - a.value_monthly, (a, b) => b.value_one_time - a.value_one_time, recent);
+    if (v.sort === "name") return by<Lead>((a, b) => text(a.company || a.name, b.company || b.name), recent);
+    return recent;
+  });
+  const groups = $derived(LEAD_GROUPS.map((g) => {
+    const rows = searched.filter((l) => (g.key === "archived" ? !!l.archived_at : !l.archived_at && l.status === g.key)).sort(order);
+    // A search opens every group that has a match; otherwise each group is as you left it.
+    const open = v.q.trim() ? rows.length > 0 : !(v.folded[g.key] ?? g.folded);
+    return { ...g, rows, open, monthly: rows.reduce((s, l) => s + l.value_monthly, 0) };
+  }).filter((g) => g.key !== "archived" || g.rows.length));
+  const columns = $derived(LEAD_STATUSES.map((st) => ({ status: st, leads: searched.filter((l) => !l.archived_at && l.status === st).sort(order) })));
+  const openLeads = $derived(leads.filter((l) => !l.archived_at && ["new", "contacted", "proposal"].includes(l.status)));
+  const summary = $derived(openLeads.length
+    ? `${openLeads.length} open · ${money(openLeads.reduce((s, l) => s + l.value_monthly, 0))}/mo in play`
+    : "Nothing open right now");
+  const shown = $derived(view === "board" ? columns.flatMap((c) => c.leads) : groups.flatMap((g) => g.rows));
+
+  // A lead's page steps through the list in the order it is shown here.
+  $effect(() => { v.order = shown.map((l) => l.id); });
+
+  const name = (l: Lead) => l.company || l.name;
+  const fold = (key: string, open: boolean) => (v.folded[key] = open);
+
+  async function run(fn: () => Promise<unknown>, failMsg: string, done?: string) {
+    try {
+      await fn();
+      if (done) toast.success(done);
+    } catch (e) {
+      toast.error(messageOf(e, failMsg));
     }
+    onchanged();
+  }
+  async function archive(l: Lead) {
+    if (!(await confirm.ask({ title: `Archive ${name(l)}?`, body: "It leaves your pipeline and stats, but nothing is deleted. You can restore it from the Archived group at the bottom of this list.", action: "Archive" }))) return;
+    await run(() => db.archiveLead(l.id, true), "Couldn't archive the lead.", `${name(l)} was archived.`);
+  }
+  async function convert(l: Lead) {
+    if (!(await confirm.ask({ title: `Convert ${name(l)} to a client?`, body: "Creates a client with their contact details and the services and prices from their newest quote request. You can change anything after.", action: "Convert to client" }))) return;
+    try {
+      const cid = await db.convertLead(l.id);
+      onchanged();
+      location.hash = `#/clients/${cid}`;
+    } catch (e) {
+      toast.error(messageOf(e, "Couldn't convert this lead."));
+    }
+  }
+  function act(l: Lead, step: LeadStep) {
+    if (step.act === "contacted" || step.act === "reopen") onstatus(l.id, "contacted");
+    else if (step.act === "restore") run(() => db.archiveLead(l.id, false), "Couldn't restore the lead.", `${name(l)} is back in your pipeline.`);
+    else if (step.act === "convert") convert(l);
+  }
+  function more(l: Lead): MenuItem[] {
+    if (l.archived_at) return [{ label: "Open", onselect: () => (location.hash = `#/leads/${l.id}`) }];
+    const items: MenuItem[] = [{ label: "Email", hint: l.email, onselect: () => (location.href = `mailto:${l.email}`) }];
+    if (l.phone) items.push({ label: "Call", hint: l.phone, onselect: () => (location.href = "tel:" + l.phone!.replace(/[^0-9+]/g, "")) });
+    if (l.status !== "won") items.push({ label: "Create quote", onselect: () => (location.hash = `#/quotes?new=lead:${l.id}`) });
+    if (l.status !== "won" && l.status !== "lost") items.push({ label: "Mark won", onselect: () => onstatus(l.id, "won") }, { label: "Mark lost", onselect: () => onstatus(l.id, "lost") });
+    items.push({ label: "Archive", onselect: () => archive(l) });
+    return items;
+  }
+  const moves = (l: Lead): MenuItem[] => [
+    ...LEAD_STATUSES.filter((st) => st !== l.status).map((st) => ({ label: `Move to ${LEAD_LABEL[st]}`, onselect: () => onstatus(l.id, st) })),
+    { label: "Archive", onselect: () => archive(l) },
+  ];
+  function drop(st: LeadStatus) {
+    const l = leads.find((x) => x.id === dragging);
+    if (l && l.status !== st) onstatus(l.id, st);
     dragging = null;
     over = null;
   }
 </script>
 
-<PageHeader title="Leads">
-  <input class="input search" type="search" placeholder="Search leads" aria-label="Search leads by name, company, email or phone" bind:value={q} />
+<PageHeader title="Leads" sub={summary}>
+  <Menu label="More actions for leads" items={[{ label: "Export", hint: "Download as Excel or CSV", disabled: !leads.length, onselect: () => (exporting = true) }]} />
+  <button class="btn primary" onclick={() => (adding = true)}><Icon name="plus" size={15} /> New lead</button>
+</PageHeader>
+
+<div class="toolbar">
+  <input class="input search" type="search" placeholder="Search leads" aria-label="Search leads by name, company, email or phone" bind:value={v.q} />
+  <span class="spacer"></span>
+  {#if view === "list"}
+    <label class="inline" for="lead-sort">Sort
+      <select id="lead-sort" class="input" bind:value={v.sort}>{#each SORTS as s (s.key)}<option value={s.key}>{s.label}</option>{/each}</select>
+    </label>
+  {/if}
   <div class="seg" role="group" aria-label="View">
     <button aria-pressed={view === "list"} onclick={() => (location.hash = "#/leads")}>List</button>
     <button aria-pressed={view === "board"} onclick={() => (location.hash = "#/board")}>Board</button>
   </div>
-  <button class="btn export" onclick={() => (exporting = true)} disabled={!leads.length} title="Download leads as Excel or CSV">
-    <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    Export
-  </button>
-</PageHeader>
+</div>
 
-{#if view === "list"}
-  <div class="filters">
-    <div class="seg" role="group" aria-label="Stage filter">
-      <button aria-pressed={filter === "open"} onclick={() => (filter = "open")}>Open <span class="c">{counts.new + counts.contacted + counts.proposal}</span></button>
-      {#each LEAD_STATUSES as st (st)}
-        <button aria-pressed={filter === st} onclick={() => (filter = st)}>{STATUS_LABEL[st]} <span class="c">{counts[st]}</span></button>
-      {/each}
-      <button aria-pressed={filter === "all"} onclick={() => (filter = "all")}>All <span class="c">{searched.length}</span></button>
-      <button aria-pressed={filter === "archived"} onclick={() => (filter = "archived")}>Archived <span class="c">{searchedArchived.length}</span></button>
-    </div>
-    <!-- Phones hide the table's headings, so sorting lives here. -->
-    <div class="phonesort"><SortSelect id="lead-sort" columns={COLUMNS} {sort} onchange={(s) => (sort = s)} /></div>
-  </div>
-
-  <section class="card flush">
-    {#if rows.length}
-      <div class="scroll">
-        <table class="table cards">
-          <caption class="sr-only">Leads, sorted by {COLUMNS.find((c) => c.key === sort.key)!.label.toLowerCase()}, {sort.dir === "asc" ? "ascending" : "descending"}. Column headings sort the table.</caption>
-          <thead>
-            <tr>{#each COLUMNS as c (c.key)}<SortTh key={c.key} label={c.label} {sort} onsort={sortBy} right={c.right} hide={c.hide ?? ""} />{/each}</tr>
-          </thead>
-          <tbody>
-            {#each rows as l (l.id)}
-              <tr class="link" onclick={() => open(l.id)}>
-                <td class="c-lead c-main">
-                  <a class="who" href="#/leads/{l.id}" onclick={(e) => e.stopPropagation()}>
-                    <strong>{l.company || l.name}</strong>
-                    <span class="muted">{l.company ? l.name + " · " : ""}{l.email}</span>
-                  </a>
-                </td>
-                <td class="c-status"><StatusPill status={l.status} /></td>
-                <td class="r num c-mo c-strong">{money(l.value_monthly)}<span class="u">/mo</span></td>
-                <td class="r num c-once">{money(l.value_one_time)}<span class="u"> one time</span></td>
-                <td class="r num hide-sm c-quotes">{quoteCount.get(l.id) ?? 0}</td>
-                <td class="r muted hide-sm c-ago">{ago(l.updated_at)}</td>
-              </tr>
+{#if !leads.length}
+  <section class="card"><EmptyState title="No leads yet" text="Quote requests from the website land here on their own. You can also add one by hand, or convert a prospect that replied.">
+    <button class="btn primary sm" onclick={() => (adding = true)}>New lead</button>
+    <a class="btn sm" href="#/prospects">Go to prospects</a>
+  </EmptyState></section>
+{:else if !searched.length}
+  <section class="card"><EmptyState title="No leads match “{v.q.trim()}”"><button class="btn sm" onclick={() => (v.q = "")}>Clear search</button></EmptyState></section>
+{:else if view === "list"}
+  <div class="glist">
+    {#each groups as g (g.key)}
+      <section class="ggroup" class:open={g.open} aria-label="{g.label}, {g.rows.length}">
+        <div class="ghead">
+          <h2>
+            <button class="gtoggle" aria-expanded={g.open} aria-controls="lg-{g.key}" onclick={() => fold(g.key, g.open)}>
+              <span class="chev"><Icon name="right" size={14} /></span>
+              <span>{g.label}</span>
+              <span class="gcount">{g.rows.length}</span>
+              {#if g.monthly}<span class="gsum">{money(g.monthly)}/mo</span>{/if}
+            </button>
+          </h2>
+          {#if g.hint && g.rows.length}<span class="ghint">{g.hint}</span>{/if}
+        </div>
+        {#if g.open}
+          <ul class="grows" id="lg-{g.key}">
+            {#each g.rows as l (l.id)}
+              {@const step = leadNext(l, ctx)}
+              <li class="grow">
+                <a class="gmain" href="#/leads/{l.id}">
+                  <strong>{name(l)}</strong>
+                  <span>{l.company ? l.name + " · " : ""}{l.email}</span>
+                </a>
+                <span class="gcell r strong num w-val">{money(l.value_monthly)}<small>/mo</small>{#if l.value_one_time}<br /><small>{money(l.value_one_time)} one time</small>{/if}</span>
+                <span class="gcell r hide-md w-ago">{ago(l.updated_at)}</span>
+                <span class="gacts">
+                  {#if step.act === "link"}<a class="btn sm" href={step.href}>{step.label}</a>
+                  {:else}<button class="btn sm" onclick={() => act(l, step)}>{step.label}</button>{/if}
+                  <Menu label="More actions for {name(l)}" items={more(l)} />
+                </span>
+              </li>
+            {:else}
+              <li class="gnone">No leads here.</li>
             {/each}
-          </tbody>
-        </table>
-      </div>
-    {:else}
-      {#if filter === "archived" && !q}
-        <EmptyState title="No archived leads" text="Archiving a lead (from its page) takes it out of your pipeline without deleting it." />
-      {:else if !leads.length}
-        <EmptyState title="No leads yet" text="Quote requests from the website will show up here." />
-      {:else}
-        <EmptyState title="No leads match">
-          {#if q}<button class="btn sm" onclick={() => (q = "")}>Clear search</button>{/if}
-          {#if filter !== "all" && searched.length}<button class="btn sm" onclick={() => (filter = "all")}>Show all leads</button>{/if}
-        </EmptyState>
-      {/if}
-    {/if}
-  </section>
+          </ul>
+        {/if}
+      </section>
+    {/each}
+  </div>
 {:else}
   <div class="board">
     {#each columns as col (col.status)}
       <section
-        class="col" class:over={over === col.status} aria-label="{STATUS_LABEL[col.status]} column"
+        class="col" class:over={over === col.status} aria-label="{LEAD_LABEL[col.status]}, {col.leads.length}"
         ondragover={(e) => { e.preventDefault(); over = col.status; }}
         ondragleave={() => (over = over === col.status ? null : over)}
         ondrop={(e) => { e.preventDefault(); drop(col.status); }}
       >
-        <header><StatusPill status={col.status} /><span class="muted num">{col.leads.length} · {money(col.leads.reduce((s, l) => s + l.value_monthly, 0))}/mo</span></header>
-        <div class="cards">
+        <header><h2>{LEAD_LABEL[col.status]} <span class="muted num">{col.leads.length}</span></h2><span class="muted num">{money(col.leads.reduce((s, l) => s + l.value_monthly, 0))}/mo</span></header>
+        <div class="stack">
           {#each col.leads as l (l.id)}
             <article
               class="lead" draggable="true" class:dragging={dragging === l.id}
               ondragstart={(e) => { dragging = l.id; e.dataTransfer?.setData("text/plain", l.id); }}
               ondragend={() => { dragging = null; over = null; }}
             >
-              <a href="#/leads/{l.id}"><strong>{l.company || l.name}</strong></a>
+              <div class="top">
+                <a href="#/leads/{l.id}"><strong>{name(l)}</strong></a>
+                <Menu label="Move {name(l)}" items={moves(l)} />
+              </div>
               <span class="muted small">{l.company ? l.name : l.email}</span>
               <div class="row">
                 <span class="num amt">{money(l.value_monthly)}<small>/mo</small></span>
                 <span class="muted small">{ago(l.updated_at)}</span>
               </div>
-              <select class="move" aria-label="Move {l.company || l.name} to" value={l.status} onchange={(e) => onstatus(l.id, e.currentTarget.value as LeadStatus)}>
-                {#each LEAD_STATUSES as st (st)}<option value={st}>{STATUS_LABEL[st]}</option>{/each}
-              </select>
             </article>
           {:else}
-            <p class="drop muted">Drop leads here</p>
+            <p class="dropzone muted">Drop a lead here</p>
           {/each}
         </div>
       </section>
@@ -172,60 +222,48 @@
   </div>
 {/if}
 
-<ExportDialog open={exporting} onclose={() => (exporting = false)} {leads} shown={view === "board" ? searched : rows} {quotes} {clients} />
+<ExportDialog open={exporting} onclose={() => (exporting = false)} {leads} {shown} {quotes} {clients} />
+<LeadForm open={adding} onclose={() => (adding = false)} onsaved={(id) => { adding = false; onchanged(); location.hash = `#/leads/${id}`; }} />
+<Confirm bind:this={confirm} />
 
 <style>
-  .export { display: inline-flex; align-items: center; gap: 7px; }
-  .filters { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-  .filters .seg { flex-wrap: wrap; border-radius: var(--radius); }
-  .phonesort { display: none; }
-  .scroll { overflow-x: auto; }
-
-  /* Tablets and phones: the filter chips swipe sideways. */
-  @media (max-width: 860px) {
-    .filters { flex-direction: column; align-items: stretch; }
-    .filters .seg { flex-wrap: nowrap; border-radius: var(--radius-pill); scroll-snap-type: x proximity; }
-    .filters .seg button { scroll-snap-align: start; }
-  }
-
-  /* Phones: each lead is a compact card (app.css); the one time value and the last activity sit on its last line. */
+  .ghint { flex: none; font-size: var(--fs-xs); color: var(--muted); }
+  .w-val { width: 132px; line-height: 1.25; }
+  .w-ago { width: 76px; }
+  .gacts { width: 212px; justify-content: flex-end; }
   @media (max-width: 640px) {
-    .phonesort { display: block; }
-    .c-once { grid-column: 2; grid-row: 3; font-size: var(--fs-xs); color: var(--muted); }
-    .table td.c-quotes { display: none; }
-    .table td.c-ago { display: block; grid-column: 1; grid-row: 3; text-align: left; font-size: var(--fs-xs); }
+    .ghint { display: none; }
+    .w-val { width: auto; }
+    .gacts { width: 100%; justify-content: space-between; }
   }
 
-  /* Board on smaller screens: swipe column by column, with a peek of the next. */
+  .board { display: grid; grid-template-columns: repeat(5, minmax(196px, 1fr)); gap: 10px; overflow-x: auto; padding-bottom: 12px; align-items: start; }
+  .col { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; min-height: 240px; transition: border-color 0.12s, background 0.12s; }
+  .col.over { border-color: var(--lime); background: color-mix(in srgb, var(--lime) 4%, var(--surface)); }
+  .col > header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 4px 4px 10px; font-size: var(--fs-xs); }
+  .col h2 { font-size: var(--fs-sm); white-space: nowrap; }
+  .col h2 span { font-weight: 500; margin-left: 4px; }
+  .stack { display: flex; flex-direction: column; gap: 6px; }
+  .lead { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 8px 6px 10px 12px; display: flex; flex-direction: column; gap: 2px; cursor: grab; transition: border-color 0.12s; }
+  .lead:hover { border-color: var(--line-2); }
+  .lead.dragging { opacity: 0.4; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .top a { min-width: 0; padding: 2px 0; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lead strong { font-weight: 550; font-size: var(--fs-md); }
+  .small { font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 6px; }
+  .row { display: flex; justify-content: space-between; align-items: baseline; margin-top: 6px; padding-right: 6px; }
+  .amt { font-weight: 600; font-size: var(--fs-md); }
+  .amt small { font-size: var(--fs-xs); color: var(--muted); font-weight: 500; }
+  .dropzone { font-size: var(--fs-sm); text-align: center; padding: 24px 8px; border: 1px dashed var(--line-2); border-radius: var(--radius-md); }
+  /* Smaller screens: swipe column by column, with a peek of the next. */
   @media (max-width: 1100px) {
     .board {
       grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(260px, 46%);
       scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none;
-      margin: 0 calc(-1 * clamp(16px, 3vw, 40px)); padding: 0 clamp(16px, 3vw, 40px) 12px;
-      scroll-padding: 0 clamp(16px, 3vw, 40px);
+      margin: 0 calc(-1 * var(--gutter)); padding: 0 var(--gutter) 12px; scroll-padding: 0 var(--gutter);
     }
     .board::-webkit-scrollbar { display: none; }
     .col { scroll-snap-align: start; }
   }
-  @media (max-width: 640px) {
-    .board { grid-auto-columns: 84%; }
-  }
-
-  .board { display: grid; grid-template-columns: repeat(5, minmax(196px, 1fr)); gap: 12px; overflow-x: auto; padding-bottom: 12px; align-items: start; }
-  .col { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; min-height: 240px; transition: border-color 0.15s, background 0.15s; }
-  .col.over { border-color: var(--lime); background: color-mix(in srgb, var(--lime) 5%, var(--surface)); }
-  .col > header { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 4px 12px; font-size: var(--fs-xs); }
-  .col > header > :last-child { white-space: nowrap; }
-  .cards { display: flex; flex-direction: column; gap: 8px; }
-  .lead { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 12px; display: flex; flex-direction: column; gap: 4px; cursor: grab; transition: transform 0.25s var(--ease), border-color 0.2s, box-shadow 0.25s var(--ease); animation: rise 0.4s var(--ease) both; }
-  .lead:hover { border-color: var(--line-2); transform: translateY(-2px); box-shadow: var(--shadow-sm); }
-  .lead.dragging { opacity: 0.4; }
-  .lead a { display: block; padding: 2px 0; text-decoration: none; }
-  .lead strong { font-weight: 600; font-size: var(--fs-md); }
-  .small { font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .row { display: flex; justify-content: space-between; align-items: baseline; margin-top: 4px; }
-  .amt { font-weight: 600; font-size: var(--fs-md); }
-  .amt small { font-size: var(--fs-xs); color: var(--muted); font-weight: 500; }
-  .move { margin-top: 6px; background-color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-sm); font-size: var(--fs-xs); padding: 5px 32px 5px 8px; background-position: right 10px center; color: var(--text-2); }
-  .drop { font-size: var(--fs-sm); text-align: center; padding: 24px 8px; border: 1px dashed var(--line-2); border-radius: var(--radius-md); }
+  @media (max-width: 640px) { .board { grid-auto-columns: 84%; } }
 </style>

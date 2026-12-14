@@ -142,6 +142,13 @@ const db: Db = {
     fail(error);
   },
 
+  async updateLead(id, patch) {
+    const clean = { ...patch, ...(patch.email !== undefined ? { email: patch.email.trim().toLowerCase() } : {}) };
+    const { error } = await sb.from("leads").update(clean).eq("id", id);
+    if (error?.code === "23505") throw new Error("Another lead already uses that email.");
+    fail(friendly(error));
+  },
+
   async setQuoteStatus(id: string, status: QuoteStatus) {
     const { error } = await sb.from("quotes").update({ status }).eq("id", id);
     fail(error);

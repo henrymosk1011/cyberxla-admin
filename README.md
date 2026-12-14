@@ -124,6 +124,22 @@ npm test          # unit tests for the chart math
 Sign-in is email + password, then an authenticator-app code (set up on first
 sign-in). Sessions end when the tab closes or after 30 minutes idle.
 
+How the dashboard is laid out:
+
+- The menu follows the work: **Prospects** become **Leads**, leads get
+  **Quotes**, and a won quote becomes a **Client** with **Projects** and
+  **Reports**. The count beside a menu item is how many things in it are
+  waiting on you.
+- **Home** lists what needs attention (new leads, replies, drafts, audits ready
+  to send), then where the pipeline stands, then the numbers.
+- **Search** (the button at the top of the menu, or Ctrl+K, Command+K on a Mac)
+  finds any lead, prospect, client, quote or project, jumps to any page, and
+  starts actions. Typing a web address offers to scan it.
+- Leads and Prospects are lists grouped by step. Every row has one button for
+  its next step (Mark contacted, Create quote, Scan, Review and send, Convert to
+  lead), and a record's page shows the same step as its main button.
+  `dashboard/src/lib/pipeline.ts` decides the groups and next steps.
+
 ### Deploy (Cloudflare Pages)
 
 1. Cloudflare > Workers & Pages > Create > Pages > Connect to Git, pick
@@ -338,7 +354,7 @@ How it's kept safe:
 
 ## Prospecting (security audits)
 
-**Prospects** (in the menu under Sales) is outbound lead generation for the
+**Prospects** (in the menu under Pipeline) is outbound lead generation for the
 security side: find a local business, run an external security audit on its
 public web presence, and send it a branded report. It mirrors the quote and
 patch-report pipelines and shares their safety model.
@@ -366,8 +382,10 @@ patch-report pipelines and shares their safety model.
   signed, and when it expires). The gate is enforced in the database
   (`guard_audit()` and `audit_authorized()`), not just the UI.
 - Each audit gets an A to F grade, a findings list mapped to cyberxLA services,
-  and a report PDF, reviewed and edited on the audit's page before it goes.
-- **Preview vs live** works like patch reports (Prospects > Settings):
+  and a report PDF. The audit, its findings, the email that carries the report
+  and the prospect's history are all on the prospect's page, where the report
+  is reviewed, edited and sent.
+- **Preview vs live** works like patch reports (Prospects, the More menu, Audit settings):
   **preview** (the starting mode) sends every audit email to henry@cyberx.la
   only; **live** sends to the prospect, with replies to Henry. Test audits
   always stay in preview. Two master switches (passive, active) turn each kind
@@ -397,7 +415,7 @@ original record stays, and "Show removed" brings it back.
 
 ## Quotes
 
-**Quotes** (in the menu under Sales) are the quotes you send. The website's
+**Quotes** (in the menu under Pipeline) are the quotes you send. The website's
 Build Your Quote submissions are **quote requests**, shown on each lead's page;
 they're separate things (`public.quotes` in the database is the requests,
 `public.proposals` is the quotes you send).
@@ -461,7 +479,7 @@ they're separate things (`public.quotes` in the database is the requests,
   discount) and the scope in its notes, and can convert the lead to a client.
   The project shows "From quote Q1001" with what was accepted and whether it's
   paid; the Projects list has a Quote column; lead and client pages list their
-  quotes; the Overview shows open quotes, sent this month, win rate, time to
+  quotes; Home shows open quotes, sent this month, win rate, time to
   accept, payments, and recent quote activity.
 
 ### Setup for sending

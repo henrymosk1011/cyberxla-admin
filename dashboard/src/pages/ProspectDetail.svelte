@@ -1,89 +1,205 @@
 <script lang="ts">
+  // One prospect, start to finish on one page: where it is on its path, the
+  // audit and what it found, the email that sends the report, and the history.
+  // The button in the header is always the next thing to do.
   import db from "$db";
   import Icon from "../components/Icon.svelte";
   import Confirm from "../components/Confirm.svelte";
-  import Menu from "../components/Menu.svelte";
+  import Menu, { type MenuItem } from "../components/Menu.svelte";
   import Modal from "../components/Modal.svelte";
   import Field from "../components/Field.svelte";
   import PageHeader from "../components/PageHeader.svelte";
-  import StatusPill from "../components/StatusPill.svelte";
   import GradePill from "../components/GradePill.svelte";
-  import ActivityCard from "../components/ActivityCard.svelte";
   import LoadState from "../components/LoadState.svelte";
+  import RecordNav from "../components/RecordNav.svelte";
+  import StageTrack from "../components/StageTrack.svelte";
+  import Timeline from "../components/Timeline.svelte";
+  import AuditFindings from "../components/AuditFindings.svelte";
+  import PageLightbox from "../components/PageLightbox.svelte";
   import { guardUnsaved } from "../lib/nav.svelte.ts";
   import { messageOf, toast } from "../lib/toast.svelte.ts";
-  import { ago, dateTime, localDay, phone, shortDate, STATUS_LABEL } from "../lib/format.ts";
-  import { PROSPECT_STATUSES, AUTH_METHODS, type AuditAuthorization, type AuditEntry, type AuditRow, type AuthMethod, type AuthorizationInput, type Prospect, type ProspectNote } from "../lib/types.ts";
+  import { dateTime, localDay, phone, shortDate, STATUS_LABEL } from "../lib/format.ts";
+  import { PROSPECT_LABEL, prospectNext, reopenedStatus } from "../lib/pipeline.ts";
+  import { prospectsView } from "../lib/view.svelte.ts";
+  import { AUTH_METHODS, type Audit, type AuditAction, type AuditAuthorization, type AuditEntry, type AuditRow, type AuditSettings, type AuthMethod, type AuthorizationInput, type Prospect, type ProspectNote, type ProspectStatus, type ReportPage } from "../lib/types.ts";
 
-  let { id, version, onchanged }: { id: string; version: number; onchanged?: () => void } = $props();
+  let { id, version, onchanged, auditId = null }: {
+    id: string;
+    version: number;
+    onchanged?: () => void;
+    /** Open on this audit instead of the newest one. */
+    auditId?: string | null;
+  } = $props();
 
   let prospect = $state<Prospect | null | undefined>(undefined);
   let audits = $state<AuditRow[]>([]);
   let auths = $state<AuditAuthorization[]>([]);
   let notes = $state<ProspectNote[]>([]);
   let activity = $state<AuditEntry[]>([]);
+  let settings = $state<AuditSettings | null>(null);
+  let audit = $state<Audit | null>(null);
+  let pages = $state<ReportPage[]>([]);
   let loadError = $state("");
   let draft = $state("");
   let saving = $state(false);
   let busy = $state(false);
+  let picked = $state<string | null>(null);
   let confirm: Confirm;
+  let lightbox = $state<PageLightbox>();
+  let toField = $state<HTMLInputElement | null>(null);
 
   const AUTH_METHOD_LABEL: Record<AuthMethod, string> = { signed_doc: "Signed document", contract: "Contract", email: "Email confirmation", verbal_recorded: "Recorded verbal" };
+  const SOURCE: Record<string, string> = { manual: "Added by hand", csv: "CSV import", import: "Import", yelp: "Found on Yelp", google_places: "Found on Google" };
 
-  const liveAuth = $derived(auths.find((a) => !a.revoked_at && a.signed_on <= localDay() && a.expires_on >= localDay()
-    && prospect?.domain != null && (prospect.domain === a.domain || prospect.domain.endsWith("." + a.domain))));
-  const latest = $derived(audits[0] ?? null);
+  const authLive = (a: AuditAuthorization) => !a.revoked_at && a.signed_on <= localDay() && a.expires_on >= localDay();
+  const liveAuth = $derived(auths.find((a) => authLive(a) && prospect?.domain != null && (prospect.domain === a.domain || prospect.domain.endsWith("." + a.domain))));
+  const latest = $derived(audits[0]);
+  const selId = $derived(picked && audits.some((a) => a.id === picked) ? picked : auditId && audits.some((a) => a.id === auditId) ? auditId : (latest?.id ?? null));
+  const row = $derived(audits.find((a) => a.id === selId) ?? null);
+  const scanning = $derived(row?.scan_status === "queued" || row?.scan_status === "running");
+  const step = $derived(prospect ? prospectNext(prospect, latest) : null);
 
+  // --- The email that carries the report ---
+  let subject = $state("");
+  let body = $state("");
+  let recips = $state("");
+  let touched = $state(false);
+  let seeded = "";
+  const recipList = $derived(recips.split(/[,;\s]+/).map((s) => s.trim()).filter(Boolean));
+  const locked = $derived(!audit || audit.delivery === "sending" || audit.delivery === "sent");
+  const differs = $derived(!!audit && (subject !== (audit.subject ?? "") || body !== (audit.email_body ?? "") || recipList.join(", ") !== audit.recipients.join(", ")));
+  const live = $derived(settings?.mode === "live" && !!audit && !audit.is_test);
+  const problems = $derived((audit?.findings ?? []).filter((f) => !f.passed).length);
+  const passes = $derived((audit?.findings ?? []).filter((f) => f.passed).length);
+
+  function seed(a: Audit) {
+    subject = a.subject ?? "";
+    body = a.email_body ?? "";
+    // Nobody to send to yet: start with the prospect's own address.
+    recips = (a.recipients.length ? a.recipients : prospect?.email && a.delivery !== "sent" ? [prospect.email] : []).join(", ");
+    touched = false;
+    seeded = a.id;
+  }
+  async function loadAudit() {
+    const sel = selId;
+    if (!sel) { audit = null; pages = []; return; }
+    const a = await db.audit(sel);
+    if (sel !== selId) return;
+    const pg = a && a.rendered_version > 0 ? await db.auditPages(sel) : [];
+    if (sel !== selId) return;
+    audit = a; pages = pg;
+    if (a && (seeded !== a.id || !touched)) seed(a);
+  }
   async function load() {
     try {
-      const [p, a, au, n, act] = await Promise.all([db.prospect(id), db.auditsFor(id), db.authorizations(id), db.prospectNotes(id), db.prospectActivity(id)]);
-      prospect = p; audits = a; auths = au; notes = n; activity = act;
+      const [p, a, au, n, act, st] = await Promise.all([db.prospect(id), db.auditsFor(id), db.authorizations(id), db.prospectNotes(id), db.prospectActivity(id), db.auditSettings()]);
+      prospect = p; audits = a; auths = au; notes = n; activity = act; settings = st;
+      await loadAudit();
       loadError = "";
     } catch (e) {
       const m = messageOf(e, "Check your connection and try again.");
       if (prospect === undefined) loadError = m; else toast.error(`Couldn't refresh this prospect. ${m}`);
     }
   }
-  $effect(() => { void id; void version; load(); });
+  let shownFor = "";
+  $effect(() => {
+    void version;
+    if (shownFor !== id) { shownFor = id; prospect = undefined; audit = null; pages = []; picked = null; seeded = ""; draft = ""; }
+    load();
+  });
 
-  guardUnsaved(() => !!draft.trim(), () => confirm.ask({ title: "Leave without adding the note?", body: "The note you typed hasn't been added.", action: "Leave", danger: true }));
+  guardUnsaved(() => !!draft.trim() || (touched && differs && !locked), () => confirm.ask({
+    title: draft.trim() ? "Leave without adding the note?" : "Leave without saving the email?",
+    body: draft.trim() ? "The note you typed hasn't been added." : "Your changes to the email haven't been saved.",
+    action: "Leave", danger: true,
+  }));
 
-  async function run(fn: () => Promise<void>, failMsg: string) {
+  async function run(fn: () => Promise<unknown>, failMsg: string, ok = "") {
+    if (busy) return;
     busy = true;
-    try { await fn(); } catch (e) { toast.error(messageOf(e, failMsg)); }
+    try { await fn(); if (ok) toast.success(ok); } catch (e) { toast.error(messageOf(e, failMsg)); }
     busy = false;
     onchanged?.();
     await load();
   }
 
-  async function runAudit(kind: "passive" | "active") {
-    if (busy) return;
+  // --- Scanning ---
+  async function startScan(kind: "passive" | "active") {
+    if (busy || !prospect) return;
     busy = true;
     try {
-      const auditId = await db.startAudit(id, kind, false);
+      const newId = await db.startAudit(id, kind, false);
       try {
-        await db.auditAction(auditId, "scan");
-        toast.success(`${kind === "active" ? "Active" : "Passive"} audit started.`);
+        await db.auditAction(newId, "scan");
+        toast.success(kind === "active" ? "Active audit started." : "Scan started. The grade shows here when it finishes.");
       } catch {
-        toast.info("Audit queued", "It will run once the scanner is connected.");
+        toast.info("Scan queued", "It will run once the scanner is connected.");
       }
-      onchanged?.();
-      await load();
-      location.hash = `#/audits/${auditId}`;
+      picked = newId;
+      if (auditId) location.hash = `#/prospects/${id}`;
     } catch (e) {
-      toast.error(messageOf(e, "Couldn't start the audit."));
+      toast.error(messageOf(e, "Couldn't start the scan."));
     } finally {
       busy = false;
+      onchanged?.();
+      await load();
     }
   }
+  const auditAct = (action: AuditAction, ok: string, failMsg: string) => { if (row) run(() => db.auditAction(row.id, action), failMsg, ok); };
+  async function deleteAudit() {
+    if (!row) return;
+    if (!(await confirm.ask({ title: "Delete this audit?", body: "Permanently deletes this audit and its report. A sent audit can't be deleted. This can't be undone.", action: "Delete", danger: true }))) return;
+    const gone = row.id;
+    await run(() => db.deleteAudit(gone), "Couldn't delete the audit.", "Audit deleted.");
+    picked = null;
+    if (auditId === gone) location.hash = `#/prospects/${id}`;
+  }
 
-  async function setStatus(status: Prospect["status"]) {
-    if (!prospect || prospect.status === status) return;
-    await run(() => db.updateProspect(id, { status }), "Couldn't change the status.");
+  // --- Sending ---
+  const patch = () => ({ subject: subject.trim() || null, email_body: body, recipients: recipList });
+  async function saveEmail() {
+    if (!audit) return;
+    const a = audit;
+    await run(async () => { await db.updateAudit(a.id, patch()); touched = false; }, "Couldn't save the email.", "Saved.");
+  }
+  async function send() {
+    if (!audit || locked || busy) return;
+    const a = audit;
+    if (live && !recipList.length) {
+      toast.error("Add the email address to send the report to.");
+      toField?.focus();
+      return;
+    }
+    const ok = await confirm.ask(live
+      ? { title: `Send the report to ${recipList.join(", ")}?`, body: "This emails the audit report to the business. Make sure the findings and the wording are right first.", action: "Send report", danger: true }
+      : { title: "Send yourself the preview?", body: "Preview mode is on, so this goes to henry@cyberx.la only, not to the business. Turn on live mode in Audit settings to send to prospects.", action: "Send preview" });
+    if (!ok) return;
+    await run(async () => {
+      if (differs) await db.updateAudit(a.id, patch());
+      touched = false;
+      await db.auditAction(a.id, "send_now");
+    }, "Couldn't send the report.", live ? "Report sent." : "Preview sent to henry@cyberx.la.");
+  }
+
+  // --- Where it is on its path ---
+  const steps = $derived<{ key: ProspectStatus; label: string }[]>([
+    { key: "new", label: prospect?.status === "auditing" ? "Scanning" : "To scan" },
+    { key: "audited", label: "Ready to send" },
+    { key: "contacted", label: "Awaiting reply" },
+    { key: "responded", label: "Replied" },
+    { key: "converted", label: "Converted" },
+  ]);
+  const setStatus = (status: ProspectStatus) => run(() => db.updateProspect(id, { status }), "Couldn't update the prospect.");
+  function pickStep(k: ProspectStatus) {
+    if (!prospect) return;
+    if (k === "converted") { if (prospect.lead_id) location.hash = `#/leads/${prospect.lead_id}`; else convert(); return; }
+    if (k === "audited" && !audits.some((a) => a.scan_status === "done")) { toast.info("Scan the website first", "A prospect is ready to send once an audit has finished."); return; }
+    setStatus(k);
   }
   async function convert() {
     if (!prospect) return;
-    if (!(await confirm.ask({ title: `Convert ${prospect.business_name} to a lead?`, body: "Creates a sales lead with this business's contact details. The prospect is marked Converted and linked to the lead.", action: "Convert to lead" }))) return;
+    if (!prospect.email) { toast.info("Add an email first", "A lead needs an email address."); openEdit(); return; }
+    if (!(await confirm.ask({ title: `Convert ${prospect.business_name} to a lead?`, body: "Creates a sales lead with this business's contact details and links the two. From there you can send a quote.", action: "Convert to lead" }))) return;
     busy = true;
     try {
       const leadId = await db.convertProspect(id);
@@ -93,11 +209,18 @@
       toast.error(messageOf(e, "Couldn't convert this prospect."));
     } finally { busy = false; }
   }
-  async function toggleArchive() {
+  function next() {
+    if (!prospect || !step) return;
+    if (step.act === "scan") startScan("passive");
+    else if (step.act === "replied") setStatus("responded");
+    else if (step.act === "convert") convert();
+    else if (step.act === "reopen") setStatus(reopenedStatus(latest));
+    else if (step.act === "restore") run(() => db.archiveProspect(id, false), "Couldn't restore the prospect.");
+  }
+  async function archive() {
     if (!prospect) return;
-    const archiving = !prospect.archived_at;
-    if (archiving && !(await confirm.ask({ title: "Archive this prospect?", body: "It leaves your list but nothing is deleted. You can restore it from Prospects → Archived.", action: "Archive" }))) return;
-    await run(() => db.archiveProspect(id, archiving), "Couldn't update the prospect.");
+    if (!(await confirm.ask({ title: "Archive this prospect?", body: "It leaves your list but nothing is deleted. You can restore it from the Archived group at the bottom of Prospects.", action: "Archive" }))) return;
+    await run(() => db.archiveProspect(id, true), "Couldn't archive the prospect.");
   }
   async function del() {
     if (!prospect) return;
@@ -111,16 +234,34 @@
       toast.error(messageOf(e, "Couldn't delete the prospect."));
     }
   }
-  async function addNote(e: SubmitEvent) {
-    e.preventDefault();
-    const body = draft.trim();
-    if (!body) return;
-    saving = true;
-    try { await db.addProspectNote(id, body); draft = ""; await load(); }
-    catch (err) { toast.error(messageOf(err, "Couldn't save the note.")); }
-    finally { saving = false; }
+  const more = $derived.by((): MenuItem[] => {
+    const p = prospect;
+    if (!p) return [];
+    const items: MenuItem[] = [{ label: "Edit details", onselect: openEdit }];
+    if (p.website && audits.length && !scanning) items.push({ label: "Scan again", hint: "A fresh audit. Earlier ones are kept.", onselect: () => startScan("passive") });
+    if (p.website) items.push({ label: "Run active audit", hint: liveAuth ? "Authorized intrusive testing" : "Needs a signed authorization on file", disabled: !liveAuth, onselect: () => startScan("active") });
+    if (!p.archived_at && p.status !== "declined" && p.status !== "converted") items.push({ label: "Not interested", onselect: () => setStatus("declined") });
+    if (!p.archived_at) items.push({ label: "Archive", onselect: archive });
+    items.push({ label: "Delete prospect", danger: true, onselect: del });
+    return items;
+  });
+  const auditMore = $derived.by((): MenuItem[] => {
+    if (!row) return [];
+    const items: MenuItem[] = [];
+    if (row.scan_status === "done") {
+      items.push({ label: "Rebuild PDF", onselect: () => auditAct("rebuild", "PDF rebuild started.", "Couldn't rebuild the PDF.") });
+      items.push({ label: "Send me a copy", onselect: () => auditAct("copy", "A copy is on its way to henry@cyberx.la.", "Couldn't send the copy.") });
+    }
+    items.push({ label: "Delete audit", danger: true, onselect: deleteAudit });
+    return items;
+  });
+
+  // --- Notes ---
+  async function addNote(text: string) {
+    try { await db.addProspectNote(id, text); } catch (e) { toast.error(messageOf(e, "Couldn't save the note.")); throw e; }
+    await load();
   }
-  async function deleteNote(n: ProspectNote) {
+  async function deleteNote(n: { id: string; body: string }) {
     const preview = n.body.length > 80 ? n.body.slice(0, 80) + "…" : n.body;
     if (!(await confirm.ask({ title: "Delete this note?", body: `"${preview}" will be permanently deleted.`, action: "Delete", danger: true }))) return;
     await run(() => db.deleteProspectNote(n.id), "Couldn't delete the note.");
@@ -128,11 +269,11 @@
 
   // --- Edit details ---
   let editing = $state(false);
-  const blankEdit = () => ({ business_name: "", website: "", email: "", contact_name: "", phone: "", city: "", region: "", industry: "" });
-  let eForm = $state(blankEdit());
+  let eForm = $state({ business_name: "", website: "", email: "", contact_name: "", phone: "", city: "", region: "", industry: "" });
   function openEdit() {
-    if (!prospect) return;
-    eForm = { business_name: prospect.business_name, website: prospect.website ?? "", email: prospect.email ?? "", contact_name: prospect.contact_name ?? "", phone: prospect.phone ?? "", city: prospect.city ?? "", region: prospect.region ?? "", industry: prospect.industry ?? "" };
+    const p = prospect;
+    if (!p) return;
+    eForm = { business_name: p.business_name, website: p.website ?? "", email: p.email ?? "", contact_name: p.contact_name ?? "", phone: p.phone ?? "", city: p.city ?? "", region: p.region ?? "", industry: p.industry ?? "" };
     editing = true;
   }
   async function saveEdit(e: SubmitEvent) {
@@ -145,12 +286,14 @@
         email: eForm.email.trim() || null, contact_name: eForm.contact_name.trim() || null, phone: eForm.phone.trim() || null,
         city: eForm.city.trim() || null, region: eForm.region.trim() || null, industry: eForm.industry.trim() || null,
       });
-      editing = false; await load();
+      editing = false;
+      onchanged?.();
+      await load();
     } catch (err) { toast.error(messageOf(err, "Couldn't save the changes.")); }
     finally { saving = false; }
   }
 
-  // --- Authorizations ---
+  // --- Permission for active audits ---
   let authoring = $state(false);
   const blankAuth = () => ({ domain: prospect?.domain ?? "", scope: "External active testing of the public web presence", method: "signed_doc" as AuthMethod, authorized_by_name: "", authorized_by_title: "", authorized_by_email: "", evidence: "", signed_on: localDay(), expires_on: localDay(90) });
   let aForm = $state(blankAuth());
@@ -167,7 +310,8 @@
         signed_on: aForm.signed_on, expires_on: aForm.expires_on,
       };
       await db.addAuthorization(input);
-      authoring = false; await load();
+      authoring = false;
+      await load();
       toast.success("Authorization recorded. Active audits of this domain are now unlocked.");
     } catch (err) { toast.error(messageOf(err, "Couldn't save the authorization.")); }
     finally { saving = false; }
@@ -177,31 +321,32 @@
     if (revoking && !(await confirm.ask({ title: "Revoke this authorization?", body: "Active audits of this domain will be blocked again. Audits already run are kept.", action: "Revoke", danger: true }))) return;
     await run(() => db.setAuthorizationRevoked(a.id, revoking), "Couldn't update the authorization.");
   }
-  const authLive = (a: AuditAuthorization) => !a.revoked_at && a.signed_on <= localDay() && a.expires_on >= localDay();
 
   function describe(a: AuditEntry): string {
     const n = a.new_data ?? {}, o = a.old_data ?? {};
-    const who = a.actor_role === "authenticated" ? "You" : a.actor_role === "audit_runner" ? "Scanner" : "System";
+    const label = (s: unknown) => PROSPECT_LABEL[String(s) as ProspectStatus] ?? String(s);
     if (a.table_name === "prospects") {
-      if (a.action === "insert") return `${who}: prospect added`;
-      if ((n.archived_at ?? null) !== (o.archived_at ?? null)) return `${who}: prospect ${n.archived_at ? "archived" : "restored"}`;
-      if (n.status !== o.status) return `${who}: status ${STATUS_LABEL[String(o.status)] ?? o.status} → ${STATUS_LABEL[String(n.status)] ?? n.status}`;
-      return `${who}: details updated`;
+      if (a.action === "insert") return "Prospect added";
+      if ((n.archived_at ?? null) !== (o.archived_at ?? null)) return n.archived_at ? "Archived" : "Restored";
+      if (n.status !== o.status) return `Moved from ${label(o.status)} to ${label(n.status)}`;
+      return "Details updated";
     }
     if (a.table_name === "audits") {
-      if (a.action === "insert") return `${who}: ${n.kind === "active" ? "active" : "passive"} audit queued`;
-      if (n.scan_status !== o.scan_status) return `${who}: scan ${STATUS_LABEL[String(n.scan_status)]?.toLowerCase() ?? n.scan_status}`;
-      if (n.delivery !== o.delivery) return `${who}: report ${String(n.delivery)}`;
-      return `${who}: audit updated`;
+      if (a.action === "insert") return n.kind === "active" ? "Active audit queued" : "Scan queued";
+      if (a.action === "delete") return "Audit deleted";
+      if (n.scan_status !== o.scan_status) return n.scan_status === "done" ? `Scan finished${n.grade ? `, grade ${String(n.grade)}` : ""}` : `Scan ${STATUS_LABEL[String(n.scan_status)]?.toLowerCase() ?? String(n.scan_status)}`;
+      if (n.delivery !== o.delivery) return n.delivery === "sent" ? "Report sent" : n.delivery === "failed" ? "Report failed to send" : `Report ${String(n.delivery)}`;
+      return "Audit updated";
     }
-    if (a.table_name === "audit_authorizations") return a.action === "insert" ? `${who}: authorization recorded` : a.action === "delete" ? `${who}: authorization deleted` : `${who}: authorization updated`;
-    return `${who}: ${a.action}`;
+    if (a.table_name === "audit_authorizations") return a.action === "insert" ? "Authorization recorded" : a.action === "delete" ? "Authorization deleted" : "Authorization updated";
+    return a.action;
   }
   const tel = (p: string) => "tel:" + p.replace(/[^0-9+]/g, "");
-  const auditHref = (aid: string) => `#/audits/${aid}`;
+  const auditName = (a: AuditRow) => `${a.kind === "active" ? "Active" : "Passive"} · ${shortDate(a.created_at)}${a.scan_status === "done" && a.grade ? ` · ${a.grade}` : a.scan_status !== "done" ? ` · ${STATUS_LABEL[a.scan_status] ?? a.scan_status}` : ""}${a.delivery === "sent" ? " · sent" : ""}`;
+  const tls = $derived(audit?.meta?.tls && typeof audit.meta.tls === "object" ? (audit.meta.tls as Record<string, unknown>) : null);
 </script>
 
-<a class="back" href="#/prospects"><Icon name="arrow-left" size={14} /> All prospects</a>
+<RecordNav back={{ href: "#/prospects", label: "Prospects" }} view={prospectsView} {id} base="#/prospects/" noun="prospect" />
 
 {#if prospect === undefined}
   <LoadState error={loadError} what="this prospect" onretry={() => { loadError = ""; load(); }} />
@@ -209,215 +354,270 @@
   <p class="empty">This prospect doesn't exist or was deleted.</p>
 {:else}
   {@const p = prospect}
-  <PageHeader eyebrow={`Prospect · ${STATUS_LABEL[p.source] ?? p.source} · since ${shortDate(p.created_at)}`} title={p.business_name}>
+  <PageHeader title={p.business_name}>
     {#snippet meta()}
       <p class="contact">
-        {#if p.website}<a href={p.website} target="_blank" rel="noopener noreferrer">{p.domain ?? p.website}</a>{/if}
+        {#if p.website}<a href={p.website} target="_blank" rel="noopener noreferrer">{p.domain ?? p.website}<span class="sr-only"> (opens in a new tab)</span></a>{/if}
         {#if p.email}<a href="mailto:{p.email}">{p.email}</a>{/if}
         {#if p.phone}<a href={tel(p.phone)}>{phone(p.phone)}</a>{/if}
         {#if p.city || p.industry}<span>{[p.city, p.industry].filter(Boolean).join(" · ")}</span>{/if}
       </p>
     {/snippet}
-    <div class="headacts">
-      <button class="btn primary sm" disabled={busy || !p.website} title={p.website ? "Run a passive external posture audit" : "Add a website first"} onclick={() => runAudit("passive")}>Run passive audit</button>
-      <button class="btn sm" disabled={busy || !liveAuth} title={liveAuth ? "Run an authorized active audit" : "Record a signed authorization first"} onclick={() => runAudit("active")}>Run active audit</button>
-      {#if p.lead_id}<a class="btn sm" href="#/leads/{p.lead_id}">View lead <Icon name="arrow-right" size={14} /></a>
-      {:else}<button class="btn sm" disabled={busy} onclick={convert}>Convert to lead</button>{/if}
-      <Menu label="More actions for this prospect" items={[
-        { label: "Edit details", onselect: openEdit },
-        { label: p.archived_at ? "Restore prospect" : "Archive prospect", onselect: toggleArchive },
-        { label: "Delete prospect", danger: true, onselect: del },
-      ]} />
-    </div>
+    {#if step}
+      {#if step.act === "wait"}<span class="waiting"><span class="spinner" aria-hidden="true"></span> Scanning</span>
+      {:else if step.act === "link" && step.href !== `#/prospects/${id}`}<a class="btn primary" href={step.href}>{step.label} <Icon name="arrow-right" size={14} /></a>
+      {:else if step.act === "link" && p.status === "audited"}<button class="btn primary" disabled={busy || locked} onclick={send}><Icon name="send" size={15} /> {live ? "Send report" : "Send preview"}</button>
+      {:else if step.act === "link"}<button class="btn primary" onclick={openEdit}>{step.label}</button>
+      {:else}<button class="btn primary" disabled={busy} onclick={next}>{step.label}</button>{/if}
+    {/if}
+    <Menu label="More actions for this prospect" items={more} />
   </PageHeader>
 
-  {#if p.archived_at}<p class="banner">This prospect is archived ({shortDate(p.archived_at)}). It's off your list but kept.</p>{/if}
+  {#if p.archived_at}
+    <p class="callout">This prospect was archived on {shortDate(p.archived_at)}. It's off your list but kept.</p>
+  {/if}
 
-  <div class="statusrow">
-    <label for="p-status" class="muted small">Status</label>
-    <select id="p-status" class="input sel" value={p.status} onchange={(e) => setStatus(e.currentTarget.value as Prospect["status"])}>
-      {#each PROSPECT_STATUSES as st (st)}<option value={st}>{STATUS_LABEL[st]}</option>{/each}
-    </select>
-  </div>
+  <section class="card stage">
+    <StageTrack label="Step" {steps} value={p.status === "auditing" ? "new" : p.status} onpick={pickStep} disabled={busy || !!p.archived_at} />
+    <div class="stageside">
+      {#if p.status === "declined"}<span class="tag">Not interested</span>{/if}
+    </div>
+  </section>
 
   <div class="cols">
     <div class="main">
-      <!-- Audits -->
-      <section class="card">
+      <section class="card audit" aria-labelledby="audit-h">
         <div class="card-head">
-          <h2>Audits</h2>
-          {#if latest && latest.scan_status === "done"}<a class="btn ghost sm" href={auditHref(latest.id)}>Open latest</a>{/if}
+          <h2 id="audit-h">Security audit</h2>
+          <div class="auditacts">
+            {#if audits.length > 1}
+              <label class="sr-only" for="audit-pick">Which audit to show</label>
+              <select id="audit-pick" class="input sm" value={selId} onchange={(e) => { picked = e.currentTarget.value; loadAudit().catch(() => toast.error("Couldn't load that audit.")); }}>
+                {#each audits as a (a.id)}<option value={a.id}>{auditName(a)}</option>{/each}
+              </select>
+            {/if}
+            {#if row}<Menu label="More actions for this audit" items={auditMore} />{/if}
+          </div>
         </div>
-        {#if latest && latest.scan_status === "done"}
-          <a class="latest" href={auditHref(latest.id)}>
-            <GradePill grade={latest.grade} score={latest.score} size="lg" />
-            <div class="latest-txt">
-              <strong>{latest.summary ?? "Audit complete."}</strong>
-              <span class="muted small">{latest.kind === "active" ? "Active" : "Passive"} audit · {dateTime(latest.created_at)}{#if latest.delivery === "sent"} · report sent{/if}</span>
-            </div>
-            <Icon name="arrow-right" size={16} />
-          </a>
-        {/if}
-        {#if audits.length}
-          <ul class="auditlist">
-            {#each audits as a (a.id)}
-              <li>
-                <a href={auditHref(a.id)} class="arow">
-                  <span class="arow-main">
-                    {#if a.scan_status === "done"}<GradePill grade={a.grade} score={a.score} size="sm" />
-                    {:else}<StatusPill status={a.scan_status} />{/if}
-                    <span class="arow-txt">
-                      <span>{a.kind === "active" ? "Active" : "Passive"} audit</span>
-                      <span class="muted small">{dateTime(a.created_at)}{#if a.is_test} · test{/if}</span>
-                    </span>
-                  </span>
-                  <span class="arow-side">
-                    {#if a.delivery === "sent"}<span class="sent small">Sent</span>{:else if a.delivery === "sending"}<span class="muted small">Sending…</span>{/if}
-                    {#if a.scan_status === "failed"}<span class="small bad">Failed</span>{/if}
-                    <Icon name="arrow-right" size={14} />
-                  </span>
-                </a>
-              </li>
-            {/each}
-          </ul>
+
+        {#if !row}
+          <div class="blank">
+            <p class="muted">{p.website ? "No audit yet. A scan reads only what is public and takes about a minute." : "Add this business's website, then scan it."}</p>
+            {#if p.website}<button class="btn primary" disabled={busy} onclick={() => startScan("passive")}><Icon name="bolt" size={15} /> Scan {p.domain ?? "website"}</button>
+            {:else}<button class="btn primary" onclick={openEdit}>Add website</button>{/if}
+          </div>
+        {:else if scanning}
+          <div class="blank" role="status">
+            <p><span class="spinner" aria-hidden="true"></span> {row.scan_status === "queued" ? "Queued. The scanner will pick this up shortly." : "Scanning the public posture now."}</p>
+            <button class="btn sm" disabled={busy} onclick={() => auditAct("cancel", "Scan cancelled.", "Couldn't cancel.")}>Cancel</button>
+          </div>
+        {:else if row.scan_status === "failed" || row.scan_status === "cancelled"}
+          <div class="blank">
+            <p>{#if row.scan_status === "failed"}<span class="tag bad">Scan failed</span> {row.scan_error ?? "The scan didn't finish."}{:else}This scan was cancelled.{/if}</p>
+            <button class="btn primary" disabled={busy} onclick={() => auditAct("rescan", "Scan started.", "Couldn't start the scan.")}>Try again</button>
+          </div>
         {:else}
-          <p class="empty">No audits yet. {p.website ? "Run a passive audit to get a grade and findings." : "Add a website first, then run an audit."}</p>
+          <div class="result">
+            <GradePill grade={row.grade} score={row.score} size="lg" />
+            <div class="result-txt">
+              <strong>{row.summary ?? "Audit complete."}</strong>
+              <span class="muted">{problems} {problems === 1 ? "issue" : "issues"} · {passes} {passes === 1 ? "check" : "checks"} passed{row.score !== null ? ` · score ${row.score} of 100` : ""}</span>
+            </div>
+          </div>
+          <dl class="scanfacts">
+            <div><dt>Target</dt><dd>{row.target_domain ?? "Unknown"}</dd></div>
+            {#if typeof audit?.meta?.ip === "string"}<div><dt>Resolved IP</dt><dd class="num">{audit.meta.ip}</dd></div>{/if}
+            {#if tls}<div><dt>Certificate</dt><dd>{[tls.issuer, tls.days_left != null ? `${String(tls.days_left)} days left` : ""].filter(Boolean).join(" · ")}</dd></div>{/if}
+            <div><dt>Scanned</dt><dd>{row.finished_at ? dateTime(row.finished_at) : dateTime(row.created_at)}</dd></div>
+            <div><dt>Kind</dt><dd>{row.kind === "active" ? "Active" : "Passive"}{row.is_test ? " (test)" : ""}</dd></div>
+          </dl>
         {/if}
       </section>
 
-      <!-- Authorizations -->
+      {#if row?.scan_status === "done" && audit}
+        <AuditFindings findings={audit.findings} />
+
+        <section class="card" aria-labelledby="pdf-h">
+          <div class="card-head"><h2 id="pdf-h">Report PDF</h2><span class="muted small">Attached to the email</span></div>
+          {#if pages.length}
+            <ul class="pdf">
+              {#each pages as pg, i (pg.page)}
+                <li><button type="button" class="pagebtn" onclick={(e) => lightbox?.open(i, e.currentTarget)}><img src={pg.src} alt="Report page {pg.page}. Open it large." loading="lazy" /></button></li>
+              {/each}
+            </ul>
+          {:else}
+            <p class="muted">The branded PDF renders when the scanner connects.</p>
+          {/if}
+        </section>
+      {/if}
+    </div>
+
+    <aside class="side">
+      {#if row?.scan_status === "done" && audit}
+        {@const a = audit}
+        <section class="card" aria-labelledby="mail-h">
+          <div class="card-head">
+            <h2 id="mail-h">Send the report</h2>
+            {#if a.delivery === "sent"}<span class="tag good"><Icon name="check" size={12} /> Sent {a.sent_at ? shortDate(a.sent_at) : ""}</span>
+            {:else if a.delivery === "sending"}<span class="tag">Sending</span>
+            {:else if a.delivery === "failed"}<span class="tag bad">Send failed</span>{/if}
+          </div>
+          {#if a.delivery === "failed" && a.send_error}<p class="callout bad">{a.send_error}</p>{/if}
+          {#if a.delivery !== "sent"}
+            {#if live}<p class="mode">Live mode. Send emails the report to the business.</p>
+            {:else}<p class="mode">Preview mode. Send goes to henry@cyberx.la only. <a href="#/prospects/settings">Audit settings</a></p>{/if}
+          {/if}
+          <div class="mailform">
+            <label for="au-to">To</label>
+            <input id="au-to" class="input" type="text" inputmode="email" autocomplete="off" bind:this={toField} bind:value={recips} oninput={() => (touched = true)} disabled={locked} placeholder="owner@example.com" />
+            <label for="au-subj">Subject</label>
+            <input id="au-subj" class="input" bind:value={subject} oninput={() => (touched = true)} disabled={locked} maxlength="300" />
+            <label for="au-body">Message</label>
+            <textarea id="au-body" class="input" bind:value={body} oninput={() => (touched = true)} disabled={locked} maxlength="20000" rows="9"></textarea>
+          </div>
+          {#if !locked}
+            <div class="mailacts">
+              {#if touched && differs}<button class="btn ghost sm" disabled={busy} onclick={saveEmail}>Save draft</button>{/if}
+              <button class="btn sm" disabled={busy} onclick={() => auditAct("copy", "A copy is on its way to henry@cyberx.la.", "Couldn't send the copy.")}>Send me a copy</button>
+              <button class="btn primary sm" disabled={busy} onclick={send}><Icon name="send" size={14} /> {live ? "Send report" : "Send preview"}</button>
+            </div>
+          {/if}
+        </section>
+      {/if}
+
+      <Timeline {notes} {activity} {describe} onadd={addNote} ondelete={deleteNote} bind:draft placeholder="Outreach notes, replies, next steps" />
+
+      <section class="card">
+        <div class="card-head"><h2>Details</h2><button class="btn ghost sm" onclick={openEdit}><Icon name="edit" size={14} /> Edit</button></div>
+        <dl class="factlist">
+          <div><dt>Website</dt><dd class:unset={!p.website}>{#if p.website}<a href={p.website} target="_blank" rel="noopener noreferrer">{p.domain ?? p.website}</a>{:else}Not set{/if}</dd></div>
+          <div><dt>Contact</dt><dd class:unset={!p.contact_name}>{p.contact_name || "Not set"}</dd></div>
+          <div><dt>Email</dt><dd class:unset={!p.email}>{#if p.email}<a href="mailto:{p.email}">{p.email}</a>{:else}Not set{/if}</dd></div>
+          <div><dt>Phone</dt><dd class:unset={!p.phone}>{#if p.phone}<a href={tel(p.phone)}>{phone(p.phone)}</a>{:else}Not set{/if}</dd></div>
+          <div><dt>Location</dt><dd class:unset={!p.city && !p.region}>{[p.city, p.region].filter(Boolean).join(", ") || "Not set"}</dd></div>
+          <div><dt>Industry</dt><dd class:unset={!p.industry}>{p.industry || "Not set"}</dd></div>
+          <div><dt>Came from</dt><dd>{SOURCE[p.source] ?? STATUS_LABEL[p.source] ?? p.source}</dd></div>
+          <div><dt>Added</dt><dd>{shortDate(p.created_at)}</dd></div>
+          {#if p.lead_id}<div><dt>Lead</dt><dd><a href="#/leads/{p.lead_id}">Open the lead</a></dd></div>{/if}
+        </dl>
+      </section>
+
       <section class="card">
         <div class="card-head">
-          <h2>Active-audit authorization</h2>
-          <button class="btn sm" onclick={openAuth}>Record authorization</button>
+          <h2>Active audit permission{#if liveAuth}<span class="tag good">On file</span>{/if}</h2>
+          <button class="btn ghost sm" onclick={openAuth}>Record</button>
         </div>
-        <p class="muted cardintro">Passive audits only read what's public and need no permission. An <strong>active</strong> audit (intrusive probing) is blocked until a current signed authorization for this domain is on file.</p>
+        <p class="muted small">A scan only reads what is public and needs no permission. An active audit probes the site, so it stays locked until a current signed authorization for this domain is on file.</p>
         {#if auths.length}
           <ul class="authlist">
             {#each auths as a (a.id)}
               <li class:dead={!authLive(a)}>
                 <div class="auth-main">
                   <strong>{a.authorized_by_name}{#if a.authorized_by_title}<span class="muted">, {a.authorized_by_title}</span>{/if}</strong>
-                  <span class="muted small">{a.domain} · {AUTH_METHOD_LABEL[a.method]} · {shortDate(a.signed_on)} to {shortDate(a.expires_on)}</span>
-                  {#if a.scope}<span class="small scope">{a.scope}</span>{/if}
+                  <span class="muted small">{a.domain} · {AUTH_METHOD_LABEL[a.method]}</span>
+                  <span class="muted small">{shortDate(a.signed_on)} to {shortDate(a.expires_on)}</span>
                 </div>
                 <div class="auth-side">
-                  {#if a.revoked_at}<span class="small bad">Revoked</span>
-                  {:else if authLive(a)}<span class="small ok">Live</span>
-                  {:else}<span class="small muted">Expired</span>{/if}
-                  <button class="btn ghost sm" onclick={() => revokeAuth(a)}>{a.revoked_at ? "Reinstate" : "Revoke"}</button>
+                  {#if a.revoked_at}<span class="tag bad">Revoked</span>
+                  {:else if authLive(a)}<span class="tag good">Live</span>
+                  {:else}<span class="tag">Expired</span>{/if}
+                  <button class="linkbtn" onclick={() => revokeAuth(a)}>{a.revoked_at ? "Reinstate" : "Revoke"}</button>
                 </div>
               </li>
             {/each}
           </ul>
-        {:else}
-          <p class="empty">No authorization on file. Active audits of this domain are blocked.</p>
         {/if}
       </section>
-    </div>
-
-    <aside class="side">
-      <section class="card">
-        <div class="card-head"><h2>Notes</h2></div>
-        <form class="noteform" onsubmit={addNote}>
-          <textarea class="input" placeholder="Outreach notes, replies, next steps…" maxlength="10000" aria-label="New note" bind:value={draft}></textarea>
-          <button class="btn primary sm" disabled={saving || !draft.trim()}>{saving ? "Saving…" : "Add note"}</button>
-        </form>
-        <ul class="notes">
-          {#each notes as n (n.id)}
-            <li>
-              <div><p>{n.body}</p><span class="muted small">{dateTime(n.created_at)}</span></div>
-              <button class="iconbtn danger" title="Delete note" aria-label="Delete this note" onclick={() => deleteNote(n)}><Icon name="close" /></button>
-            </li>
-          {/each}
-        </ul>
-      </section>
-      <ActivityCard {activity} {describe} />
     </aside>
   </div>
 {/if}
 
 <Modal open={editing} title="Edit prospect" onclose={() => (editing = false)}>
   <form class="stack" onsubmit={saveEdit}>
-    <Field id="e-name" label="Business name" required><input id="e-name" class="input" bind:value={eForm.business_name} maxlength="200" required /></Field>
-    <Field id="e-web" label="Website" hint="We audit this. The domain is read from it."><input id="e-web" class="input" bind:value={eForm.website} placeholder="example.com" maxlength="300" /></Field>
+    <Field id="e-name" label="Business name" required>{#snippet children(a)}<input {...a} class="input" bind:value={eForm.business_name} maxlength="200" required />{/snippet}</Field>
+    <Field id="e-web" label="Website" hint="This is what gets scanned. The domain is read from it.">{#snippet children(a)}<input {...a} class="input" bind:value={eForm.website} placeholder="example.com" maxlength="300" autocomplete="off" />{/snippet}</Field>
     <div class="two">
-      <Field id="e-contact" label="Contact name"><input id="e-contact" class="input" bind:value={eForm.contact_name} maxlength="160" /></Field>
-      <Field id="e-email" label="Email"><input id="e-email" class="input" type="email" bind:value={eForm.email} maxlength="254" /></Field>
+      <Field id="e-contact" label="Contact name">{#snippet children(a)}<input {...a} class="input" bind:value={eForm.contact_name} maxlength="160" autocomplete="off" />{/snippet}</Field>
+      <Field id="e-email" label="Email" hint="Where the report is sent">{#snippet children(a)}<input {...a} class="input" type="email" bind:value={eForm.email} maxlength="254" autocomplete="off" />{/snippet}</Field>
     </div>
     <div class="two">
-      <Field id="e-city" label="City"><input id="e-city" class="input" bind:value={eForm.city} maxlength="120" /></Field>
-      <Field id="e-industry" label="Industry"><input id="e-industry" class="input" bind:value={eForm.industry} maxlength="120" /></Field>
+      <Field id="e-phone" label="Phone">{#snippet children(a)}<input {...a} class="input" type="tel" bind:value={eForm.phone} maxlength="40" autocomplete="off" />{/snippet}</Field>
+      <Field id="e-industry" label="Industry">{#snippet children(a)}<input {...a} class="input" bind:value={eForm.industry} maxlength="120" />{/snippet}</Field>
     </div>
-    <Field id="e-phone" label="Phone"><input id="e-phone" class="input" bind:value={eForm.phone} maxlength="40" /></Field>
-    <div class="actions"><button type="button" class="btn" onclick={() => (editing = false)}>Cancel</button><button class="btn primary" disabled={saving}>{saving ? "Saving…" : "Save"}</button></div>
+    <div class="two">
+      <Field id="e-city" label="City">{#snippet children(a)}<input {...a} class="input" bind:value={eForm.city} maxlength="120" />{/snippet}</Field>
+      <Field id="e-region" label="State or region">{#snippet children(a)}<input {...a} class="input" bind:value={eForm.region} maxlength="120" />{/snippet}</Field>
+    </div>
+    <div class="actions"><button type="button" class="btn ghost" onclick={() => (editing = false)}>Cancel</button><button class="btn primary" disabled={saving || !eForm.business_name.trim()}>{saving ? "Saving…" : "Save"}</button></div>
   </form>
 </Modal>
 
-<Modal open={authoring} title="Record active-audit authorization" onclose={() => (authoring = false)}>
+<Modal open={authoring} title="Record permission for an active audit" onclose={() => (authoring = false)}>
   <form class="stack" onsubmit={saveAuth}>
-    <p class="muted hint">Only record this when the business has given you written permission to actively test the named domain. It's your paper trail and it unlocks active audits.</p>
-    <Field id="a-domain" label="Domain" required hint="Covers this domain and its subdomains"><input id="a-domain" class="input" bind:value={aForm.domain} placeholder="example.com" required /></Field>
-    <Field id="a-scope" label="Scope"><input id="a-scope" class="input" bind:value={aForm.scope} maxlength="1000" /></Field>
+    <p class="muted small">Only record this when the business has given you written permission to actively test the named domain. It's your paper trail and it unlocks active audits.</p>
+    <Field id="a-domain" label="Domain" required hint="Covers this domain and its subdomains">{#snippet children(a)}<input {...a} class="input" bind:value={aForm.domain} placeholder="example.com" required />{/snippet}</Field>
+    <Field id="a-scope" label="Scope">{#snippet children(a)}<input {...a} class="input" bind:value={aForm.scope} maxlength="1000" />{/snippet}</Field>
     <div class="two">
-      <Field id="a-name" label="Authorized by" required><input id="a-name" class="input" bind:value={aForm.authorized_by_name} maxlength="160" required /></Field>
-      <Field id="a-title" label="Title"><input id="a-title" class="input" bind:value={aForm.authorized_by_title} maxlength="160" /></Field>
+      <Field id="a-name" label="Authorized by" required>{#snippet children(a)}<input {...a} class="input" bind:value={aForm.authorized_by_name} maxlength="160" required />{/snippet}</Field>
+      <Field id="a-title" label="Title">{#snippet children(a)}<input {...a} class="input" bind:value={aForm.authorized_by_title} maxlength="160" />{/snippet}</Field>
     </div>
-    <Field id="a-email" label="Their email" required><input id="a-email" class="input" type="email" bind:value={aForm.authorized_by_email} maxlength="254" required /></Field>
+    <Field id="a-email" label="Their email" required>{#snippet children(a)}<input {...a} class="input" type="email" bind:value={aForm.authorized_by_email} maxlength="254" required />{/snippet}</Field>
     <div class="two">
-      <Field id="a-method" label="How"><select id="a-method" class="input" bind:value={aForm.method}>{#each AUTH_METHODS as m (m)}<option value={m}>{AUTH_METHOD_LABEL[m]}</option>{/each}</select></Field>
-      <Field id="a-evidence" label="Reference" hint="File name, contract id, email subject"><input id="a-evidence" class="input" bind:value={aForm.evidence} maxlength="2000" /></Field>
+      <Field id="a-method" label="How">{#snippet children(a)}<select {...a} class="input" bind:value={aForm.method}>{#each AUTH_METHODS as m (m)}<option value={m}>{AUTH_METHOD_LABEL[m]}</option>{/each}</select>{/snippet}</Field>
+      <Field id="a-evidence" label="Reference" hint="File name, contract id, email subject">{#snippet children(a)}<input {...a} class="input" bind:value={aForm.evidence} maxlength="2000" />{/snippet}</Field>
     </div>
     <div class="two">
-      <Field id="a-signed" label="Signed on" required><input id="a-signed" class="input" type="date" bind:value={aForm.signed_on} required /></Field>
-      <Field id="a-expires" label="Expires on" required><input id="a-expires" class="input" type="date" bind:value={aForm.expires_on} required /></Field>
+      <Field id="a-signed" label="Signed on" required>{#snippet children(a)}<input {...a} class="input" type="date" bind:value={aForm.signed_on} required />{/snippet}</Field>
+      <Field id="a-expires" label="Expires on" required>{#snippet children(a)}<input {...a} class="input" type="date" bind:value={aForm.expires_on} required />{/snippet}</Field>
     </div>
-    <div class="actions"><button type="button" class="btn" onclick={() => (authoring = false)}>Cancel</button><button class="btn primary" disabled={saving}>{saving ? "Saving…" : "Record authorization"}</button></div>
+    <div class="actions"><button type="button" class="btn ghost" onclick={() => (authoring = false)}>Cancel</button><button class="btn primary" disabled={saving}>{saving ? "Saving…" : "Record authorization"}</button></div>
   </form>
 </Modal>
 
+{#if prospect && pages.length}<PageLightbox bind:this={lightbox} {pages} title={`${prospect.business_name}, audit report`} />{/if}
 <Confirm bind:this={confirm} />
 
 <style>
-  .headacts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
-  .banner { margin-bottom: 16px; padding: 10px 14px; border-radius: var(--radius-md); background: var(--surface-2); border: 1px solid var(--line-2); color: var(--text-2); font-size: var(--fs-md); }
-  .statusrow { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
-  .sel { height: var(--control-sm); padding: 0 36px 0 12px; font-size: var(--fs-sm); background-position: right 12px center; max-width: 220px; }
-  .cardintro { font-size: var(--fs-sm); margin-top: -2px; margin-bottom: 14px; }
-  .latest { display: flex; align-items: center; gap: 14px; padding: 14px; margin-bottom: 14px; border: 1px solid var(--line-2); border-radius: var(--radius-md); background: var(--ink); text-decoration: none; color: inherit; transition: border-color 0.2s; }
-  .latest:hover { border-color: var(--lime); }
-  .latest-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-  .latest-txt strong { font-weight: 600; }
-  .auditlist, .authlist, .notes { list-style: none; display: flex; flex-direction: column; }
-  .arow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 2px; border-top: 1px solid var(--line); text-decoration: none; color: inherit; }
-  .arow:hover { background: rgba(255,255,255,0.02); }
-  .arow-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
-  .arow-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .arow-side { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+  .waiting { display: inline-flex; align-items: center; gap: 8px; height: var(--control-md); padding: 0 12px; font-size: var(--fs-md); color: var(--text-2); }
+  .stage { display: flex; align-items: center; gap: 16px; padding: 14px 16px 10px; margin-bottom: 16px; }
+  .stage :global(.track) { flex: 1; min-width: 0; }
+  .stageside { flex: none; }
+  .stageside:empty { display: none; }
+  .auditacts { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .auditacts select { max-width: 240px; }
+  .blank { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
+  .blank p { display: flex; align-items: center; gap: 10px; flex: 1 1 260px; min-width: 0; }
+  .result { display: flex; align-items: center; gap: 16px; }
+  .result-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .result-txt strong { font-weight: 600; font-size: var(--fs-lg); letter-spacing: -0.01em; }
+  .result-txt span { font-size: var(--fs-sm); }
+  .scanfacts { display: flex; flex-wrap: wrap; gap: 12px 28px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .scanfacts div { min-width: 0; }
+  .scanfacts dt { font-size: var(--fs-xs); color: var(--muted); }
+  .scanfacts dd { font-size: var(--fs-sm); color: var(--text); overflow-wrap: anywhere; margin-top: 2px; }
   .small { font-size: var(--fs-xs); }
-  .bad { color: #ff6b6b; }
-  .ok { color: var(--good-text); }
-  .sent { color: var(--good-text); font-weight: 600; }
-  .authlist li { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--line); }
-  .authlist li.dead { opacity: 0.6; }
-  .auth-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-  .scope { color: var(--text-2); }
+  .pdf { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+  .pagebtn { display: block; width: 100%; padding: 0; border: 1px solid var(--line-2); border-radius: var(--radius-sm); overflow: hidden; background: #fff; cursor: zoom-in; transition: border-color 0.15s var(--ease); }
+  .pagebtn:hover { border-color: var(--text-2); }
+  .pagebtn img { display: block; width: 100%; height: auto; }
+  .mode { font-size: var(--fs-sm); color: var(--text-2); padding: 8px 10px; margin-bottom: 12px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--surface-2); }
+  .mailform { display: flex; flex-direction: column; }
+  .mailform label { font-size: var(--fs-xs); font-weight: 500; color: var(--text-2); margin: 10px 0 4px; }
+  .mailform label:first-child { margin-top: 0; }
+  .mailform textarea { resize: vertical; min-height: 140px; }
+  .mailacts { display: flex; gap: 8px; margin-top: 12px; justify-content: flex-end; flex-wrap: wrap; }
+  .authlist { list-style: none; margin-top: 10px; }
+  .authlist li { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--line); }
+  .authlist li.dead .auth-main { opacity: 0.65; }
+  .auth-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: var(--fs-sm); }
   .auth-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
-  .noteform { display: flex; flex-direction: column; gap: 10px; align-items: flex-end; }
-  .noteform textarea { width: 100%; }
-  .notes li { display: flex; gap: 8px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--line); }
-  .notes li > div { flex: 1; min-width: 0; }
-  .notes p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-md); }
-  .notes .iconbtn { opacity: 0; }
-  .notes li:hover .iconbtn, .notes .iconbtn:focus-visible { opacity: 1; }
-  @media (hover: none) { .notes .iconbtn { opacity: 1; } }
+  .card-head h2 .tag { margin-left: 8px; vertical-align: 2px; }
   .stack { display: flex; flex-direction: column; gap: 14px; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .hint { font-size: var(--fs-sm); margin: -2px 0 2px; }
   .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
-  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
-  .main { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
-  .side { display: flex; flex-direction: column; gap: 20px; }
-  @media (max-width: 980px) { .cols { grid-template-columns: 1fr; } }
-  @media (max-width: 640px) { .two { grid-template-columns: 1fr; } .headacts { justify-content: flex-start; width: 100%; } }
+  @media (max-width: 640px) {
+    .two { grid-template-columns: 1fr; }
+    .result { align-items: flex-start; }
+    .auditacts select { max-width: 170px; }
+  }
 </style>
