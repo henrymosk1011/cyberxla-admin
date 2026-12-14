@@ -36,3 +36,17 @@ export function pageHeading(el: HTMLElement) {
     el.focus({ preventScroll: true });
   }
 }
+
+/**
+ * Something a page should do when it opens, asked for from somewhere else:
+ * the command bar's "Scan a website" opens the Prospects page with its scan
+ * dialog up. The page reads it once and clears it.
+ */
+export const intent = $state<{ do: string; arg: string }>({ do: "", arg: "" });
+
+/** Go to a page and, optionally, tell it what to do on arrival. */
+export function go(href: string, what = "", arg = "") {
+  intent.do = what;
+  intent.arg = arg;
+  if (location.hash !== href) location.hash = href;
+}

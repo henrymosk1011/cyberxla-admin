@@ -94,6 +94,8 @@ export interface Db {
   allNotes(): Promise<Note[]>;
   activityFor(leadId: string): Promise<AuditEntry[]>;
   setLeadStatus(id: string, status: LeadStatus): Promise<void>;
+  /** Change who a lead is and how to reach them. */
+  updateLead(id: string, patch: Partial<Pick<Lead, "name" | "company" | "email" | "phone">>): Promise<void>;
   setQuoteStatus(id: string, status: QuoteStatus): Promise<void>;
   addNote(leadId: string, body: string): Promise<void>;
   deleteNote(id: string): Promise<void>;

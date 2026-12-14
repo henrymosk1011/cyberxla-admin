@@ -15,6 +15,7 @@
   import { by, pressed, text, type Sort, type SortDir } from "../lib/sort.ts";
   import { localDay, shortDate } from "../lib/format.ts";
   import { messageOf, toast } from "../lib/toast.svelte.ts";
+  import { intent } from "../lib/nav.svelte.ts";
   import { ownerOptions, parseOwner } from "../lib/projects.ts";
   import { PROPOSAL_STATUS_LABEL, clientLink, ownerOf, quoteNo, quoteStats, quoteValue, valueText } from "../lib/quotes.ts";
   import { blankDoc, usd } from "../../../supabase/functions/_shared/proposal.ts";
@@ -123,6 +124,12 @@
     if (!parseOwner(start)) return;
     history.replaceState(history.state, "", "#/quotes");
     untrack(() => startNew().then(() => { form.owner = start; }));
+  });
+  // "New quote" from the command bar.
+  $effect(() => {
+    if (intent.do !== "new") return;
+    intent.do = ""; intent.arg = "";
+    untrack(() => startNew());
   });
   const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
   async function create(e: SubmitEvent) {

@@ -14,6 +14,8 @@
   import { catalog } from "./lib/store.svelte.ts";
   import { lock } from "./lib/vault.svelte.ts";
   import Toast from "./components/Toast.svelte";
+  import Palette from "./components/Palette.svelte";
+  import { attention, latestAudits } from "./lib/pipeline.ts";
   import Brand from "./components/Brand.svelte";
   import Skeleton from "./components/Skeleton.svelte";
   import { tick } from "svelte";
@@ -89,8 +91,16 @@
     const ids = new Set(activeLeads.map((l) => l.id));
     return quotes.filter((q) => !q.archived_at && ids.has(q.lead_id));
   });
-  const newCount = $derived(activeLeads.filter((l) => l.status === "new").length);
-  const newProspects = $derived(prospects.filter((p) => p.status === "new" && !p.archived_at).length);
+  // What is waiting on you. Home lists it; the menu shows how much of it sits in each section.
+  const todo = $derived(attention({ leads, clients, proposals, prospects, audits: prospectAudits }));
+  const WAITING: Record<string, string[]> = { "#/prospects": ["replied", "ready", "failed"], "#/leads": ["new-leads", "to-quote", "won"], "#/quotes": ["changes", "drafts"] };
+  const waiting = (href: string) => todo.filter((t) => WAITING[href]?.includes(t.key)).reduce((n, t) => n + t.count, 0);
+  const leadProspect = $derived(route.page === "lead" ? prospects.find((p) => p.lead_id === route.id) ?? null : null);
+  const leadProspectAudit = $derived(leadProspect ? latestAudits(prospectAudits).latest.get(leadProspect.id) ?? null : null);
+
+  // The command bar: search everything, jump anywhere, start an action.
+  let paletteOpen = $state(false);
+  const shortcut = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌘K" : "Ctrl K";
 
   $effect(() => {
     // Every history entry carries a number, so a leave that is turned down can
@@ -178,7 +188,7 @@
   // The browser tab names the page you are on.
   const pageTitle = $derived.by(() => {
     switch (route.page) {
-      case "overview": return "Overview";
+      case "overview": return "Home";
       case "leads": return "Leads";
       case "board": return "Leads";
       case "lead": { const l = leads.find((x) => x.id === route.id); return l ? l.company || l.name : "Lead"; }
@@ -225,16 +235,17 @@
     }
   }
 
-  // The menu, grouped by what the pages are for. The leads board is a view of
-  // Leads (the page has a List and Board switch), so it has no item of its own.
+  // The menu follows the work: a prospect becomes a lead, a lead gets a quote,
+  // a won quote becomes a client. The leads board is a view of Leads, so it has
+  // no item of its own.
   const nav = [
     { group: "", items: [
-      { href: "#/", label: "Overview", match: ["overview"], icon: "M4 13h6V4H4zM14 20h6v-9h-6zM14 4v4h6V4zM4 20h6v-3H4z" },
+      { href: "#/", label: "Home", match: ["overview"], icon: "M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z" },
     ] },
-    { group: "Sales", items: [
+    { group: "Pipeline", items: [
+      { href: "#/prospects", label: "Prospects", match: ["prospects", "prospect", "prospect-settings", "audit"], icon: "M12 3l7 3v5c0 4.7-3.1 7.8-7 9-3.9-1.2-7-4.3-7-9V6zM9 12l2 2 4-4" },
       { href: "#/leads", label: "Leads", match: ["leads", "lead", "board"], icon: "M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6M21 19v-1a4 4 0 0 0-3-3.87M15.5 4.13a3 3 0 0 1 0 5.74" },
       { href: "#/quotes", label: "Quotes", match: ["quotes", "quote", "quote-templates", "quote-settings", "payments"], icon: "M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7M9 8h3" },
-      { href: "#/prospects", label: "Prospects", match: ["prospects", "prospect", "prospect-settings", "audit"], icon: "M12 3l7 3v5c0 4.7-3.1 7.8-7 9-3.9-1.2-7-4.3-7-9V6zM9 12l2 2 4-4" },
     ] },
     { group: "Client work", items: [
       { href: "#/clients", label: "Clients", match: ["clients", "client"], icon: "M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6M9 10h.01M15 10h.01" },
@@ -245,21 +256,6 @@
       { href: "#/services", label: "Services", match: ["services"], icon: "M12 2 3 7l9 5 9-5zM3 12l9 5 9-5M3 17l9 5 9-5" },
     ] },
   ];
-
-  // The highlight glides to whichever item is active.
-  let navEl = $state<HTMLElement | null>(null);
-  let pillY = $state(0);
-  let pillH = $state(0);
-  let pillShow = $state(false);
-  $effect(() => {
-    void route.page;
-    const a = navEl?.querySelector<HTMLElement>('a[aria-current="page"]');
-    pillShow = !!a;
-    if (a) {
-      pillY = a.offsetTop;
-      pillH = a.offsetHeight;
-    }
-  });
   // The leads list and board are one page with a switch, so it keeps its search when you flip it.
   const pageKey = $derived((route.page === "board" ? "leads" : route.page) + ("id" in route ? route.id : ""));
 
@@ -301,30 +297,34 @@
   <div class="shell">
     <aside class="rail" id="main-menu" class:open={navOpen} bind:this={railEl} inert={narrow && !navOpen}>
       <div class="railtop">
-        <a class="brand" href="#/" aria-label="cyberxLA Admin, overview"><Brand admin size={22} /></a>
+        <a class="brand" href="#/" aria-label="cyberxLA Admin, home"><Brand admin size={20} /></a>
         <button class="closenav" aria-label="Close menu" onclick={closeNav}><Icon name="close" size={20} /></button>
       </div>
-      <nav bind:this={navEl} aria-label="Main">
-        <span class="pill" class:show={pillShow} aria-hidden="true" style:transform="translateY({pillY}px)" style:height="{pillH}px"></span>
+      <button class="find" aria-keyshortcuts="Control+K Meta+K" onclick={() => { navOpen = false; paletteOpen = true; }}>
+        <Icon name="search" size={15} /><span>Search</span><kbd class="kbd" aria-hidden="true">{shortcut}</kbd>
+      </button>
+      <nav aria-label="Main">
         {#each nav as g (g.group)}
           <div class="navgroup" role="group" aria-label={g.group || undefined}>
             {#if g.group}<p class="grouplabel" aria-hidden="true">{g.group}</p>{/if}
             {#each g.items as n (n.href)}
+              {@const count = waiting(n.href)}
               <a href={n.href} aria-current={n.match.includes(route.page) ? "page" : undefined}>
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={n.icon} /></svg>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={n.icon} /></svg>
                 <span class="label">{n.label}</span>
-                {#if n.label === "Leads" && newCount}<span class="badge num">{newCount}<span class="sr-only"> new</span></span>{/if}
-                {#if n.label === "Prospects" && newProspects}<span class="badge num">{newProspects}<span class="sr-only"> new</span></span>{/if}
+                {#if count}<span class="badge num">{count}<span class="sr-only"> waiting on you</span></span>{/if}
               </a>
             {/each}
           </div>
         {/each}
       </nav>
       <div class="me">
-        <span class="live" class:on={live}><i aria-hidden="true"></i>{live ? "Live" : "Offline"}</span>
-        <span class="email muted">{auth.email}</span>
+        <div class="state">
+          <span class="live" class:on={live}><i aria-hidden="true"></i>{live ? "Live" : "Offline"}</span>
+          {#if db.demo}<span class="tag warn">Demo data</span>{/if}
+        </div>
+        <span class="email" title={auth.email}>{auth.email}</span>
         <button class="btn sm" onclick={() => db.signOut()}>Sign out</button>
-        {#if db.demo}<span class="demo">Demo data</span>{/if}
       </div>
     </aside>
 
@@ -332,10 +332,10 @@
 
     <div class="topbar" inert={narrow && navOpen}>
       <button class="menubtn" bind:this={menuBtn} aria-expanded={navOpen} aria-controls="main-menu" onclick={openNav}><Icon name="menu" size={20} /><span class="sr-only">Menu</span></button>
-      <a class="brand" href="#/" aria-label="cyberxLA Admin, overview"><Brand size={19} /></a>
       <!-- Which page this is, for the eye; the page's own heading says it to screen readers. -->
       <span class="where" aria-hidden="true">{pageTitle}</span>
       <span class="live" class:on={live}><i aria-hidden="true"></i><span class="sr-only">{live ? "Live" : "Offline"}</span></span>
+      <button class="menubtn" aria-label="Search" onclick={() => (paletteOpen = true)}><Icon name="search" size={19} /></button>
     </div>
 
     <main class="content" inert={narrow && navOpen}>
@@ -350,12 +350,12 @@
       {#key pageKey}
       <div class="page" in:fly={{ y: 6, duration: ms(160), easing: cubicOut }}>
       {#if route.page === "overview"}
-        <Overview leads={activeLeads} quotes={activeQuotes} {clients} {clientLines} {proposals} />
+        <Overview leads={activeLeads} quotes={activeQuotes} {clients} {clientLines} {proposals} {prospects} {todo} />
       {:else if route.page === "leads" || route.page === "board"}
-        <Leads {leads} quotes={activeQuotes} {clients} view={route.page === "board" ? "board" : "list"} onstatus={setStatus} />
+        <Leads {leads} quotes={activeQuotes} {clients} {proposals} view={route.page === "board" ? "board" : "list"} onstatus={setStatus} onchanged={refresh} />
       {:else if route.page === "lead"}
         <LeadDetail id={route.id} {version} onstatus={setStatus} clientFor={clients.find((c) => c.lead_id === route.id)?.id ?? null} onconverted={refresh}
-          projects={projects.filter((p) => p.lead_id === route.id)} {projectLines} proposals={proposals.filter((p) => p.lead_id === route.id)} />
+          projects={projects.filter((p) => p.lead_id === route.id)} {projectLines} proposals={proposals.filter((p) => p.lead_id === route.id)} prospect={leadProspect} prospectAudit={leadProspectAudit} />
       {:else if route.page === "clients"}
         <Clients {clients} services={clientLines} />
       {:else if route.page === "client"}
@@ -394,17 +394,21 @@
       {:else if route.page === "prospect-settings"}
         {#await import("./pages/AuditSettings.svelte")}{@render pageLoading()}{:then { default: AuditSettings }}<AuditSettings />{:catch}{@render pageFailed()}{/await}
       {:else}
-        <div class="empty"><h1 class="nf" use:pageHeading>Page not found</h1><p>That address doesn't match a page. <a href="#/">Go to the overview</a></p></div>
+        <div class="empty"><h1 class="nf" use:pageHeading>Page not found</h1><p>That address doesn't match a page. <a href="#/">Go to Home</a></p></div>
       {/if}
       </div>
       {/key}
       {/if}
     </main>
   </div>
+  <Palette bind:open={paletteOpen} {leads} {prospects} {clients} {proposals} {projects} onsignout={() => db.signOut()} />
   <Toast />
 {/if}
 
-<svelte:window onkeydown={(e) => { if (e.key === "Escape" && navOpen) closeNav(); }} />
+<svelte:window onkeydown={(e) => {
+  if (e.key === "Escape" && navOpen) closeNav();
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k" && auth?.step === "ready") { e.preventDefault(); navOpen = false; paletteOpen = !paletteOpen; }
+}} />
 
 {#snippet pageLoading()}<Skeleton />{/snippet}
 <!-- The page's code didn't arrive: offline, or a new version went live while this tab was open. -->
@@ -417,58 +421,56 @@
 
 <style>
   .boot { min-height: 100dvh; display: grid; place-items: center; opacity: 0.7; }
-  .skip { position: fixed; left: 12px; top: 12px; z-index: 80; height: var(--control-md); padding: 0 16px; border: 1px solid var(--lime); border-radius: var(--radius-pill); background: var(--ink); color: var(--text); font-weight: 600; font-size: var(--fs-md); transform: translateY(-200%); }
+  .skip { position: fixed; left: 12px; top: 12px; z-index: 80; height: var(--control-md); padding: 0 14px; border: 1px solid var(--lime); border-radius: var(--radius-md); background: var(--ink); color: var(--text); font-weight: 600; font-size: var(--fs-md); transform: translateY(-200%); }
   .skip:focus { transform: none; }
   .progress { position: fixed; left: 0; right: 0; top: 0; z-index: 60; height: 2px; background: linear-gradient(90deg, transparent, var(--lime), transparent); background-size: 50% 100%; background-repeat: no-repeat; animation: slide 1s linear infinite; animation-delay: 0.4s; opacity: 0; }
   @keyframes slide { from { background-position: -50% 0; opacity: 1; } to { background-position: 150% 0; opacity: 1; } }
-  .shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100dvh; }
-  .rail { position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; gap: 28px; padding: 22px 16px; border-right: 1px solid var(--line); background: var(--ink); }
-  .brand { display: inline-flex; padding: 4px 10px; text-decoration: none; border-radius: var(--radius-sm); }
-  .railtop { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .shell { display: grid; grid-template-columns: 224px minmax(0, 1fr); min-height: 100dvh; }
+  .rail { position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; gap: 14px; padding: 16px 12px; border-right: 1px solid var(--line); background: var(--ink); overflow-y: auto; }
+  .brand { display: inline-flex; padding: 4px 8px; text-decoration: none; border-radius: var(--radius-sm); }
+  .railtop { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; }
   .closenav, .scrim { display: none; }
   .nf { font-size: var(--fs-xl); letter-spacing: -0.02em; color: var(--text); margin-bottom: 6px; }
-  nav { position: relative; display: flex; flex-direction: column; gap: 14px; }
-  .navgroup { display: flex; flex-direction: column; gap: 4px; }
-  .grouplabel { padding: 0 12px 2px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-  .pill {
-    position: absolute; left: 0; right: 0; top: 0; z-index: 0; border-radius: var(--radius-md); pointer-events: none; opacity: 0;
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02)), var(--surface-2);
-    border: 1px solid var(--line-2);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 4px rgba(214, 255, 63, 0.03);
-    transition: transform 0.25s var(--ease), height 0.25s var(--ease), opacity 0.2s var(--ease);
-  }
-  .pill.show { opacity: 1; }
-  nav a { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--radius-md); text-decoration: none; font-weight: 500; color: var(--text-2); transition: color 0.25s var(--ease), background 0.25s var(--ease); }
-  nav a svg { flex: none; color: var(--muted); transition: color 0.2s var(--ease); }
-  nav a:hover:not([aria-current="page"]) { color: var(--text); background: rgba(255, 255, 255, 0.03); }
+  .find { display: flex; align-items: center; gap: 8px; width: 100%; height: var(--control-md); padding: 0 6px 0 10px; border: 1px solid var(--line-2); border-radius: var(--radius-md); background: var(--surface); color: var(--text-2); font-size: var(--fs-sm); text-align: left; transition: border-color 0.12s, color 0.12s; }
+  .find span { flex: 1; }
+  .find:hover { border-color: var(--axis); color: var(--text); }
+  nav { display: flex; flex-direction: column; gap: 16px; }
+  .navgroup { display: flex; flex-direction: column; gap: 1px; }
+  .grouplabel { padding: 0 10px 4px; font-size: var(--fs-xs); font-weight: 500; color: var(--muted); }
+  nav a { display: flex; align-items: center; gap: 10px; height: var(--control-md); padding: 0 10px; border-radius: var(--radius-sm); text-decoration: none; font-size: var(--fs-md); font-weight: 500; color: var(--text-2); transition: color 0.12s, background 0.12s; }
+  nav a svg { flex: none; color: var(--muted); transition: color 0.12s; }
+  nav a:hover:not([aria-current="page"]) { color: var(--text); background: var(--surface); }
   nav a:hover svg { color: var(--text-2); }
-  nav a[aria-current="page"] { color: var(--text); font-weight: 600; }
-  nav a[aria-current="page"] svg { color: var(--lime); }
+  nav a[aria-current="page"] { color: var(--text); font-weight: 600; background: var(--surface-3); }
+  nav a[aria-current="page"] svg { color: var(--text); }
   .label { flex: 1; }
-  .badge { font-size: var(--fs-xs); font-weight: 700; background: var(--lime); color: var(--on-lime); border-radius: var(--radius-pill); padding: 1px 7px; }
+  .badge { min-width: 20px; padding: 1px 6px; border-radius: var(--radius-pill); background: var(--surface-3); color: var(--text-2); font-size: var(--fs-xs); font-weight: 600; text-align: center; }
+  nav a[aria-current="page"] .badge { background: var(--axis); color: var(--text); }
   .page { min-width: 0; }
-  .me { margin-top: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 0 8px; font-size: var(--fs-sm); }
-  .email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-  .live { display: inline-flex; align-items: center; gap: 7px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
-  .live i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .me { margin-top: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 8px 0; border-top: 1px solid var(--line); font-size: var(--fs-sm); }
+  .state { display: flex; align-items: center; gap: 10px; }
+  .email { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .live { display: inline-flex; align-items: center; gap: 7px; font-size: var(--fs-xs); font-weight: 500; color: var(--muted); }
+  .live i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
   .live.on { color: var(--text-2); }
-  .live.on i { background: var(--good); box-shadow: 0 0 0 3px rgba(12, 163, 12, 0.25); animation: pulse 2.4s ease-in-out infinite; }
-  @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(12, 163, 12, 0); } }
-  .demo { font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--warning); }
-  .content { padding: 28px clamp(16px, 3vw, 40px) 64px; max-width: 1480px; width: 100%; min-width: 0; }
+  .live.on i { background: var(--good-text); }
+  .content { padding: 24px var(--gutter) 72px; max-width: 1400px; width: 100%; min-width: 0; margin-inline: auto; }
   .banner { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
   .topbar { display: none; }
   @media (max-width: 860px) {
     .shell { grid-template-columns: minmax(0, 1fr); }
-    .topbar { display: flex; align-items: center; gap: 4px; position: sticky; top: 0; z-index: 20; height: 52px; padding: 0 12px 0 6px; background: var(--ink); border-bottom: 1px solid var(--line); }
+    .topbar { display: flex; align-items: center; gap: 4px; position: sticky; top: 0; z-index: 20; height: 52px; padding: 0 6px; background: var(--ink); border-bottom: 1px solid var(--line); }
     .menubtn { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border: 0; border-radius: var(--radius-md); background: none; color: var(--text); }
     .menubtn:hover { background: var(--surface-2); }
-    .where { flex: 1; min-width: 0; padding-left: 10px; margin-left: 2px; border-left: 1px solid var(--line-2); font-size: var(--fs-md); font-weight: 600; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .rail { position: fixed; z-index: 30; inset: 0 auto 0 0; width: 260px; transform: translateX(-100%); transition: transform 0.35s var(--ease); }
+    .where { flex: 1; min-width: 0; padding-left: 6px; font-size: var(--fs-md); font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .topbar .live { padding: 0 6px; }
+    .rail { position: fixed; z-index: 30; inset: 0 auto 0 0; width: 264px; transform: translateX(-100%); transition: transform 0.3s var(--ease); }
     .rail.open { transform: none; box-shadow: 20px 0 60px rgba(0,0,0,0.6); }
+    .find { height: 40px; }
+    nav a { height: 40px; }
     .closenav { display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: var(--radius-md); background: none; color: var(--text-2); font-size: var(--fs-xl); line-height: 1; }
     .closenav:hover { color: var(--text); background: var(--surface-2); }
     .scrim { display: block; position: fixed; inset: 0; z-index: 25; border: 0; padding: 0; background: rgba(0, 0, 0, 0.6); cursor: default; }
   }
-  @media (prefers-reduced-motion: reduce) { .live.on i { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .rail { transition: none; } }
 </style>
