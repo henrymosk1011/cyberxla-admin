@@ -50,12 +50,14 @@ access to any table.
 | `supabase/migrations/0024_prospecting_runner_grant.sql` | Lets the patch-reports runner role (`report_writer`) also call the prospecting functions, since the audit scanner is hosted in that repo |
 | `supabase/migrations/0025_prospect_discover.sql` | `public.add_prospects()`: the admin-gated wrapper the Find businesses button adds discovered prospects through (over `prospecting.add_prospects()`) |
 | `supabase/migrations/0027_report_failure_notes.sql` | Failures to check: what was done about each failure on a report (Fixed or Not a problem, with a note), from its Internal tab |
+| `supabase/migrations/0028_report_schedule.sql` | Patch reports on time: the database starts the Sunday and Monday runs (pg_cron), alerts you when a report is late, and answers the reports repo's watchdog |
 | `supabase/functions/prospect-discover/` | The Prospects page's Find businesses button: searches a business directory (Apify, reusing lead-finder's `APIFY_TOKEN`) and adds what it finds |
 | `supabase/functions/quote-public/` | The quote page's Accept, Request changes and Pay buttons (Turnstile, rate limits, totals checked on the server, Stripe Checkout) |
 | `supabase/functions/quote-cron/` | The scheduler's worker, woken by pg_cron: Send later, follow ups, emails to you, Stripe on or off |
 | `supabase/functions/stripe-webhook/` | Stripe's payment events, signature checked, each applied once |
 | `supabase/functions/_shared/stripe.ts`, `mail.ts` | Stripe (mode, Checkout Sessions, webhook signatures) and sending through Resend |
 | `supabase/functions/report-action/` | The dashboard's Send now, Send me a copy and preview refresh for patch reports |
+| `supabase/functions/report-cron/` | The report schedule's worker, woken by pg_cron: starts Generate reports and Send reports on time, and emails you when a report is late |
 | `.github/workflows/keepalive.yml` | Pings the database every 6 hours so the free plan never pauses |
 | `dashboard/` | The admin dashboard (Svelte + Vite, static site) |
 | `supabase/functions/submit-quote/index.ts` | The public endpoint |
@@ -229,6 +231,41 @@ reports repo (GitHub Actions) and reviewed here, under **Reports**.
 Sunday, generate time    GitHub Actions makes a draft per client (as report_writer)
 Sunday afternoon         you review and edit here; each save rebuilds the PDF
 Monday, send time        every report still scheduled goes out; held ones don't
+```
+
+**Who keeps the time.** The database does (migration 0028). GitHub's own
+timers start hours late or skip a run, so `report-tick` (pg_cron, every
+minute) checks what is due and wakes the `report-cron` Edge Function, which
+starts the run in the reports repo:
+
+- **Send reports** the minute a scheduled report's send time passes, and again
+  every 10 minutes while one is still waiting.
+- **Generate reports** on Sunday at the generate time, and again every 30
+  minutes (four times at most) while a client's report is missing.
+- **You get an email**, once each, when a report is still waiting 15 minutes
+  after its send time, when Sunday's reports are still missing an hour after
+  the generate time, when GitHub refuses a start, or when the GitHub token is
+  within 14 days of its end date. It comes from the reports mailbox, through
+  the reports repo's Alert Henry workflow.
+- **Once a day** (7:00 AM Pacific) it checks that GitHub still accepts the
+  token, so an expired token is known before Monday.
+- **The watchdog.** If GitHub refuses the token, `report-cron` can't email
+  you either. So the reports repo's Watchdog workflow runs on GitHub's own
+  timer, asks the database (`reporting.watchdog`), and emails you when the
+  schedule stopped checking in, when an alert couldn't be delivered, or when a
+  report is late and nobody was told. Each side watches the other.
+
+GitHub's timers stay in the reports repo as a backup. `report-cron` reads
+`INTAKE_DB_URL`, `GH_ACTIONS_TOKEN` and `REPORTS_REPO` (all already set), and
+checks its caller with a key pg_cron keeps in Vault (`report_cron_key`).
+Deploy it like the others: `npm run bundle-report-cron`, paste
+`dist/report-cron.ts`, JWT check off. To look at it in the SQL Editor:
+
+```sql
+select jobname, schedule, active from cron.job where jobname = 'report-tick';
+select kind, ref, at from reporting.schedule_events order by id desc limit 20;  -- starts, checks, alerts
+select reporting.schedule_work();                                -- what it would do right now
+select reporting.schedule_work('2026-12-20 20:00+00');           -- or at any moment, to try a Sunday
 ```
 
 - **Every word is editable**: the email (recipients, subject, body) and every

@@ -11,6 +11,7 @@
     "bundle-quote-action": "node scripts/bundle-function.mjs quote-action",
     "bundle-quote-public": "node scripts/bundle-function.mjs quote-public",
     "bundle-quote-cron": "node scripts/bundle-function.mjs quote-cron",
+    "bundle-report-cron": "node scripts/bundle-function.mjs report-cron",
     "bundle-stripe-webhook": "node scripts/bundle-function.mjs stripe-webhook"
   }
 }

@@ -44,6 +44,11 @@ verify_jwt = false
 [functions.quote-cron]
 verify_jwt = false
 
+# The report schedule's worker. Called by pg_cron with a key from Vault, which
+# the function checks against the database; browsers are refused.
+[functions.report-cron]
+verify_jwt = false
+
 # Stripe's webhook. Stripe signs each event; the function checks the signature
 # with STRIPE_WEBHOOK_SECRET before reading anything.
 [functions.stripe-webhook]
