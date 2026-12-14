@@ -7,8 +7,10 @@ export const TZ = "America/Los_Angeles";
 /** Warn when the GitHub token has this many days left, or fewer. */
 export const TOKEN_WARN_DAYS = 14;
 
-export type Job = "send" | "generate";
-export const JOBS: Record<Job, string> = { send: "send.yml", generate: "generate.yml" };
+export type Job = "send" | "generate" | "audit" | "unifi";
+export const JOBS: Record<Job, string> = { send: "send.yml", generate: "generate.yml", audit: "audit-scan.yml", unifi: "unifi-check.yml" };
+/** Each workflow's name as GitHub Actions shows it. */
+export const JOB_NAMES: Record<Job, string> = { send: "Send reports", generate: "Generate reports", audit: "Scan audit", unifi: "Check UniFi status" };
 
 export type Alert =
   | { kind: "alert_late"; ref: string; client: string; period: string; period_key: string; send_at: string }
@@ -31,7 +33,9 @@ const headers = (token: string) => ({
 /**
  * The GitHub call that starts a run the way its timer would: Send reports with
  * no report id (everything due), Generate reports with Scheduled run on (real
- * reports, once per client, only on Sunday after the generate time).
+ * reports, once per client, only on Sunday after the generate time), Scan audit
+ * with no audit id (everything queued), Check UniFi status with no client id
+ * (every client with a console).
  */
 export function startRequest(repo: string, job: Job, token: string) {
   if (!REPO.test(repo)) throw new Error("REPORTS_REPO must look like owner/name");
@@ -129,10 +133,10 @@ function section(kind: Alert["kind"], list: Alert[]): Section {
   if (kind === "alert_github") {
     const l = list as Extract<Alert, { kind: "alert_github" }>[];
     return {
-      subject: "Patch reports can't start: GitHub said no",
+      subject: "The schedule can't start a run: GitHub said no",
       intro: "The schedule tried to reach GitHub and was refused:",
       items: l.map((a) => `${a.what}: ${a.reason}`),
-      todo: "If the token expired, make a new fine grained token (the reports repo only, Actions read and write) and save it as GH_ACTIONS_TOKEN in Supabase, Edge Functions, Secrets. Until then, start Send reports or Generate reports by hand in GitHub Actions.",
+      todo: "If the token expired, make a new fine grained token (the reports repo only, Actions read and write) and save it as GH_ACTIONS_TOKEN in Supabase, Edge Functions, Secrets. Until then, start the run by hand in GitHub Actions (the reports repo).",
     };
   }
   if (kind === "alert_token") {
