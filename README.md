@@ -51,13 +51,14 @@ access to any table.
 | `supabase/migrations/0025_prospect_discover.sql` | `public.add_prospects()`: the admin-gated wrapper the Find businesses button adds discovered prospects through (over `prospecting.add_prospects()`) |
 | `supabase/migrations/0027_report_failure_notes.sql` | Failures to check: what was done about each failure on a report (Fixed or Not a problem, with a note), from its Internal tab |
 | `supabase/migrations/0028_report_schedule.sql` | Patch reports on time: the database starts the Sunday and Monday runs (pg_cron), alerts you when a report is late, and answers the reports repo's watchdog |
+| `supabase/migrations/0029_schedule_checks.sql` | The same schedule also starts Scan audit (an audit queued for 5 minutes) and Check UniFi status (once a day at 5:00 AM Pacific) |
 | `supabase/functions/prospect-discover/` | The Prospects page's Find businesses button: searches a business directory (Apify, reusing lead-finder's `APIFY_TOKEN`) and adds what it finds |
 | `supabase/functions/quote-public/` | The quote page's Accept, Request changes and Pay buttons (Turnstile, rate limits, totals checked on the server, Stripe Checkout) |
 | `supabase/functions/quote-cron/` | The scheduler's worker, woken by pg_cron: Send later, follow ups, emails to you, Stripe on or off |
 | `supabase/functions/stripe-webhook/` | Stripe's payment events, signature checked, each applied once |
 | `supabase/functions/_shared/stripe.ts`, `mail.ts` | Stripe (mode, Checkout Sessions, webhook signatures) and sending through Resend |
 | `supabase/functions/report-action/` | The dashboard's Send now, Send me a copy and preview refresh for patch reports |
-| `supabase/functions/report-cron/` | The report schedule's worker, woken by pg_cron: starts Generate reports and Send reports on time, and emails you when a report is late |
+| `supabase/functions/report-cron/` | The report schedule's worker, woken by pg_cron: starts Generate reports, Send reports, Scan audit and Check UniFi status on time, and emails you when a report is late |
 | `.github/workflows/keepalive.yml` | Pings the database every 6 hours so the free plan never pauses |
 | `dashboard/` | The admin dashboard (Svelte + Vite, static site) |
 | `supabase/functions/submit-quote/index.ts` | The public endpoint |
@@ -242,6 +243,12 @@ starts the run in the reports repo:
   every 10 minutes while one is still waiting.
 - **Generate reports** on Sunday at the generate time, and again every 30
   minutes (four times at most) while a client's report is missing.
+- **Check UniFi status** once a day from 5:00 AM Pacific, while a client's
+  saved status is older than that (again after an hour, three a day at most).
+- **Scan audit** when a prospect audit has sat queued for 5 minutes, and again
+  every 10 minutes while one still waits (30 a day at most). Run audit in the
+  panel starts a scan itself, so this catches a missed start and the rest of
+  a batch too big for one run (migration 0029).
 - **You get an email**, once each, when a report is still waiting 15 minutes
   after its send time, when Sunday's reports are still missing an hour after
   the generate time, when GitHub refuses a start, or when the GitHub token is

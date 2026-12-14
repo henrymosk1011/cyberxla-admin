@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { alertEmail, alertRequest, checkRequest, clock, daysLeft, pacific, refusalReason, startRequest, tokenAlert, tokenExpiry, type Alert } from "../supabase/functions/report-cron/lib.ts";
+import { alertEmail, alertRequest, checkRequest, clock, daysLeft, JOB_NAMES, JOBS, pacific, refusalReason, startRequest, tokenAlert, tokenExpiry, type Alert } from "../supabase/functions/report-cron/lib.ts";
 
 const ID = "6f1c2b9e-1d2a-4c3b-9e8f-0a1b2c3d4e5f";
 const late = (client: string, ref = ID): Alert => ({ kind: "alert_late", ref, client, period: "weekly", period_key: "2026-W50", send_at: "2026-12-14T16:00:00Z" });
@@ -17,6 +17,17 @@ test("Generate reports starts as a scheduled run, never as a test or forced run"
   const { url, init } = startRequest("acme/reports", "generate", "tok");
   assert.equal(url, "https://api.github.com/repos/acme/reports/actions/workflows/generate.yml/dispatches");
   assert.deepEqual(JSON.parse(init.body), { ref: "main", inputs: { scheduled: "true" } });
+});
+
+test("Scan audit and Check UniFi status start on main with no inputs, the same as their timers", () => {
+  const audit = startRequest("acme/reports", "audit", "tok");
+  assert.equal(audit.url, "https://api.github.com/repos/acme/reports/actions/workflows/audit-scan.yml/dispatches");
+  assert.deepEqual(JSON.parse(audit.init.body), { ref: "main" });
+  const unifi = startRequest("acme/reports", "unifi", "tok");
+  assert.equal(unifi.url, "https://api.github.com/repos/acme/reports/actions/workflows/unifi-check.yml/dispatches");
+  assert.deepEqual(JSON.parse(unifi.init.body), { ref: "main" });
+  assert.deepEqual(Object.keys(JOB_NAMES).sort(), Object.keys(JOBS).sort());
+  assert.equal(JOB_NAMES.unifi, "Check UniFi status");
 });
 
 test("refuses a bad repo or an unknown job", () => {
@@ -85,7 +96,8 @@ test("the other alerts", () => {
   assert.equal(gen.subject, "[Action needed] Sunday patch reports are missing");
   assert.match(gen.text, /made at 12:00 PM Pacific today\. An hour later this one is still missing:/);
   const gh = alertEmail([{ kind: "alert_github", ref: "send:2026-12-14", what: "Starting Send reports", reason: refusalReason(401) }]);
-  assert.equal(gh.subject, "[Action needed] Patch reports can't start: GitHub said no");
+  assert.equal(gh.subject, "[Action needed] The schedule can't start a run: GitHub said no");
+  assert.match(alertEmail([{ kind: "alert_github", ref: "unifi:2026-12-14", what: `Starting ${JOB_NAMES.unifi}`, reason: refusalReason(403) }]).text, /\* Starting Check UniFi status: the GitHub token isn't allowed/);
   assert.match(gh.text, /\* Starting Send reports: the GitHub token has expired or was revoked/);
   assert.match(gh.text, /GH_ACTIONS_TOKEN/);
   const tok = alertEmail([{ kind: "alert_token", ref: "x", days: 7, expires: "2026-12-21T20:00:00Z" }]);

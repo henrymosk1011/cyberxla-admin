@@ -3,8 +3,10 @@
 //
 // GitHub starts its own timers hours late or skips them, so the database keeps
 // the time and this function starts the runs in the reports repo:
-//   Send reports      the minute a scheduled report's send time passes
-//   Generate reports  on Sunday at the generate time (Scheduled run on)
+//   Send reports        the minute a scheduled report's send time passes
+//   Generate reports    on Sunday at the generate time (Scheduled run on)
+//   Scan audit          when a prospect audit has sat queued for 5 minutes
+//   Check UniFi status  once a day from 5:00 AM Pacific
 // and it emails Henry, once each, when a report is still waiting 15 minutes
 // after its send time, when Sunday's reports are still missing an hour after
 // the generate time, when GitHub refuses a start, or when the GitHub token is
@@ -21,7 +23,8 @@
 //    can call only the three reporting.cron_* functions.
 // 3. Everything is safe to repeat: a second Send reports run finds nothing due
 //    (each report is claimed in one database step), a second Generate reports
-//    run finds the reports already made, and each alert is recorded once sent.
+//    run finds the reports already made, a second Scan audit finds the queue
+//    empty, Check UniFi status only reads, and each alert is recorded once sent.
 // 4. { "test": true } sends Henry a test alert and checks GitHub. It starts
 //    nothing and never reaches a client.
 //
@@ -29,7 +32,7 @@
 // and REPORTS_REPO (shared with report-action).
 
 import postgres from "npm:postgres@3.4.5";
-import { alertEmail, alertRequest, checkRequest, daysLeft, refusalReason, startRequest, tokenAlert, tokenExpiry, type Alert, type Plan } from "./lib.ts";
+import { alertEmail, alertRequest, checkRequest, daysLeft, JOB_NAMES, JOBS, refusalReason, startRequest, tokenAlert, tokenExpiry, type Alert, type Plan } from "./lib.ts";
 
 const env = (k: string) => Deno.env.get(k);
 function need(k: string): string {
@@ -83,13 +86,18 @@ Deno.serve(async (req) => {
       problems.push({ kind: "alert_github", ref: `secrets:${plan.ymd}`, what: "Report schedule", reason: checked });
     } else {
       for (const job of plan.start) {
+        // A job this version doesn't know (the database is ahead of it) is left for the next deploy.
+        if (!(job in JOBS)) {
+          console.error("report-cron unknown job", job);
+          continue;
+        }
         const r = await github(startRequest(repo!, job, token!));
         expires = r.expires ?? expires;
         if (r.status === 204) started.push(job);
         else {
           problems.push({
             kind: "alert_github", ref: `${job}:${plan.ymd}`,
-            what: job === "send" ? "Starting Send reports" : "Starting Generate reports",
+            what: `Starting ${JOB_NAMES[job]}`,
             reason: r.status === 0 ? "GitHub could not be reached" : refusalReason(r.status),
           });
         }
