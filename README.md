@@ -126,26 +126,28 @@ sign-in). Sessions end when the tab closes or after 30 minutes idle.
 
 How the dashboard is laid out:
 
-- The menu follows the work. **Sales** holds **Prospects**, **Leads** and
-  **Quotes**; **Clients** holds **Clients**, **Projects** and **Reports**.
-  **Settings** at the bottom keeps every setup page in one place (services and
-  prices, quote templates, quote emails, prospect audits, report template,
-  report emails). The count beside a menu item is how many things in it are
-  waiting on you.
-- **Home** opens with a map of the whole pipeline, from prospect to client,
-  with a count at every stage (a dot marks the stages where the next move is
-  yours). Below it, **Do next** lists what to act on, then the numbers.
-- **Prospects** and **Leads** work the same way. The stages run across the top
-  in order, the people in the chosen stage are listed on the left, and the one
-  you pick opens on the right, so you never leave the page to work down a list.
-  On a phone it is the list first, then the record with a back link.
+- Every section works the same way, so learning one is learning all of them.
+  **Prospects, Leads, Quotes, Clients, Projects** and **Reports** are each one
+  screen: the stages run across the top in order, the records in the chosen
+  stage are listed on the left, and the one you pick opens on the right, so you
+  never leave the page to work down a list. On a phone it is the list first,
+  then the record with a back link.
 - Every record opens with **Next step**: what to do now in plain words, and the
-  button that does it (Scan website, Send report, Convert to lead, Mark
-  contacted, Create quote, Convert to client). Doing it moves the record to its
-  next stage. The Stage menu in the corner moves it by hand.
-  `dashboard/src/lib/pipeline.ts` decides the stages and next steps.
-- Quotes, Clients, Projects and Reports share one layout: a one line summary,
-  status filters, search, then the table.
+  button that does it (Scan website, Send report, Mark contacted, Create quote,
+  Send quote, Mark done, Send now). Doing it moves the record to its next
+  stage. The Stage menu in the corner of the card moves it by hand. The stages
+  and next steps are decided in `dashboard/src/lib/pipeline.ts` (prospects and
+  leads) and the `*Flow.ts` files beside it (quotes, clients, projects,
+  reports).
+- The menu follows the work. **Sales** holds Prospects, Leads and Quotes;
+  **Clients** holds Clients, Projects and Reports. The count beside a menu item
+  is how many things in it are waiting on you.
+- **Home** opens with the one thing to do next, then a board of every section
+  with a count at each stage (a dot marks the stages where the next move is
+  yours), then the rest of the queue. **Insights** has the numbers over time.
+- **Settings** keeps every setup page in one place, as a list on the left and
+  the page on the right: services and prices, quote templates, quote emails,
+  prospect audits, report template, report emails.
 - **Search** (the button at the top of the menu, or Ctrl+K, Command+K on a Mac)
   finds any lead, prospect, client, quote or project, jumps to any page, and
   starts actions. Typing a web address offers to scan it.

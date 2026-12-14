@@ -1,4 +1,8 @@
 <script lang="ts">
+  // One quote, open in the quotes workspace. It leads with the next step in
+  // plain words and its buttons, then the editor beside (or swapped with) the
+  // live preview of the client's page. Edits save on their own; the bar along
+  // the bottom says where that stands.
   import Icon from "../components/Icon.svelte";
   import db from "$db";
   import Confirm from "../components/Confirm.svelte";
@@ -6,21 +10,34 @@
   import Modal from "../components/Modal.svelte";
   import Field from "../components/Field.svelte";
   import LoadState from "../components/LoadState.svelte";
+  import PaneHead from "../components/PaneHead.svelte";
+  import Guide from "../components/Guide.svelte";
   import QuotePreview from "../components/QuotePreview.svelte";
   import SendDialog from "../components/SendDialog.svelte";
   import { emailStatus } from "../lib/email.ts";
   import { tick, untrack } from "svelte";
-  import { leave, pageHeading } from "../lib/nav.svelte.ts";
+  import { leave } from "../lib/nav.svelte.ts";
   import { messageOf, toast } from "../lib/toast.svelte.ts";
   import { catalog } from "../lib/store.svelte.ts";
-  import { dateTime, shortDate } from "../lib/format.ts";
+  import { dateTime, localDay, shortDate } from "../lib/format.ts";
   import { unitPrice, isMonthly } from "../lib/catalog.ts";
   import { ownerOptions, parseOwner, ownerValue } from "../lib/projects.ts";
   import { BadDoc, addonsFor, newKey, normalizeDoc, resolveDoc, tierBilling, tierMargin, totals, usd, varsFor, cents, longDate, PLACEHOLDERS, type Addon, type ProposalDoc, type Row, type Tier, type TierBilling } from "../../../supabase/functions/_shared/proposal.ts";
-  import { clientLink, statusLabel, describeEvent, isEditable, ownerOf, previewModel, projectLines, quoteNo, safeDoc, selectionText, viewAsClient } from "../lib/quotes.ts";
+  import { clientLink, describeEvent, isEditable, ownerOf, previewModel, projectLines, quoteNo, quoteValue, safeDoc, selectionText, viewAsClient } from "../lib/quotes.ts";
+  import { QUOTE_STAGE_LABEL, quoteGuide, quoteMissing, quoteMoves, quoteStage, type QuoteStage } from "../lib/quotesFlow.ts";
+  import type { GuideAction } from "../lib/pipeline.ts";
+  import { quotesView } from "../lib/view.svelte.ts";
   import type { Client, Lead, Payment, Project, Proposal, ProposalAcceptance, ProposalEvent, ProposalVersion, QuoteSettings, ServiceRow } from "../lib/types.ts";
 
-  let { id, version, clients, leads, projects, onchanged, autoact = "" }: { id: string; version: number; clients: Client[]; leads: Lead[]; projects: Project[]; onchanged: () => void; autoact?: "" | "send" | "publish" } = $props();
+  let { id, version, clients, leads, projects, onchanged, autoact = "", back, known = true }: {
+    id: string; version: number; clients: Client[]; leads: Lead[]; projects: Project[]; onchanged: () => void;
+    /** From a link that says to send or publish right away. */
+    autoact?: "" | "send" | "publish";
+    /** The way back to the list, shown on a narrow screen. */
+    back: { href: string; label: string };
+    /** False when the lists don't have this quote (deleted, or not loaded yet). */
+    known?: boolean;
+  } = $props();
 
   type Draft = {
     owner: string; title: string; recipient_name: string; recipient_email: string; cc: string; prepared_on: string; valid_until: string;
@@ -41,6 +58,7 @@
   let savedAt = $state(0);
   let busy = $state(false);
   let confirm: Confirm;
+  // Where the pane is too narrow for both, the editor and the preview take turns.
   let tab = $state<"edit" | "preview">("edit");
 
   // The editor's sections, one tab each. The last one used is remembered while you work.
@@ -66,11 +84,12 @@
     pickSection(SECTIONS[next]!.id);
     document.getElementById(`qt-${SECTIONS[next]!.id}`)?.focus();
   }
-  /** Show a section's tab, then focus a field in it. */
+  /** Show a section's tab, then focus a field in it (or the tab itself, when no one field is the answer). */
   async function showField(id: SectionId, elId: string) {
+    tab = "edit";
     pickSection(id);
     await tick();
-    document.getElementById(elId)?.focus();
+    document.getElementById(elId || `qt-${id}`)?.focus();
   }
   let sending = $state<"" | "send" | "resend">("");
   let converting = $state(false);
@@ -106,6 +125,8 @@
       loadError = "";
       // The form fills in on the first load, and after changes made elsewhere when nothing is unsaved here.
       if (x && (first || !draft || (!dirty && !saving))) {
+        // A quote that is out opens on what the client sees; a draft opens on the editor.
+        if (!draft) tab = isEditable(x) ? "edit" : "preview";
         draft = draftFrom(x);
         savedKey = keyOf(draft);
       }
@@ -131,6 +152,12 @@
   const goLive = $derived(emailReady ? "publish or send" : "publish");
   // The app's lists refreshed: refresh this quote too (reading p untracked, or each load would start another).
   $effect(() => { void version; untrack(() => { if (p) load(); }); });
+  // The lists no longer have it (deleted somewhere else): look again.
+  $effect(() => { if (!known) untrack(() => { if (p) load(); }); });
+  /** After a step that moves the quote to another stage, stay on it: at its own address the stage bar follows it. */
+  function follow() {
+    if (location.hash.split("?")[0] !== `#/quotes/${id}`) location.hash = `#/quotes/${id}`;
+  }
   $effect(() => db.subscribeProposals(() => { if (!saving) load(); }));
 
   // ---------------------------------------------------------------------------
@@ -205,6 +232,7 @@
       return;
     }
     if (!p) return;
+    if (!isEditable(p)) { toast.success("Saved."); return; }
     toast.success(p.revising ? `Draft saved. The client still sees version ${p.version} until you ${goLive} this revision.`
       : p.scheduled_at ? `Draft saved. It goes out as scheduled, ${dateTime(p.scheduled_at)}.`
       : `Draft saved. The client can't see it until you ${goLive} it.`);
@@ -217,9 +245,17 @@
     return () => clearTimeout(t);
   });
   // Leaving with edits that haven't saved yet: save them first, and ask only if that fails.
+  // The router asks before any move (another row, a stage, the pager, Back); the
+  // list asks before it swaps this quote for another on its own.
+  let rearm = $state(0);
   $effect(() => {
+    void rearm;
     if (!dirty && !saving) return;
-    const ask = async () => (await save()) || confirm.ask({ title: "Leave without saving?", body: problem ? `This quote can't save yet: ${problem}` : saveError || "Your latest edits haven't saved.", action: "Leave", danger: true });
+    const ask = async () => {
+      // A move to this quote's own address leaves nothing behind. The router drops the guard after a yes, so set it again.
+      if (location.hash.split("?")[0] === `#/quotes/${id}`) { setTimeout(() => rearm++, 0); return true; }
+      return (await save()) || confirm.ask({ title: "Leave without saving?", body: problem ? `This quote can't save yet: ${problem}` : saveError || "Your latest edits haven't saved.", action: "Leave", danger: true });
+    };
     const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", onUnload);
     leave.guard = ask;
@@ -419,6 +455,7 @@
       if (ok) toast.success(ok);
       await load(true);
       onchanged();
+      if (fn !== "proposal_duplicate" && fn !== "proposal_convert") follow();
       return out;
     } catch (e) {
       toast.error(messageOf(e, "That didn't go through. Try again."));
@@ -461,6 +498,7 @@
     toast.success(copied ? `${quoteNo(p!)} is live and its link is copied, ready to send.` : `${quoteNo(p!)} is live. Use Copy link to send it yourself.`);
     await load(true);
     onchanged();
+    follow();
   }
   async function doSend(subject: string, note: string) {
     const out = await db.quoteAction({ action: sending === "resend" ? "resend" : "send", id, subject, note });
@@ -469,6 +507,7 @@
     toast.success(`${quoteNo(p!)} was emailed to ${to}.`);
     await load(true);
     onchanged();
+    follow();
   }
   async function doSchedule(at: string, subject: string, note: string) {
     await db.proposalRpc("proposal_schedule", { p_id: id, p_at: at, p_subject: subject, p_note: note });
@@ -492,7 +531,7 @@
   }
   async function archive(on: boolean) {
     busy = true;
-    try { await db.updateProposal(id, { archived_at: on ? new Date().toISOString() : null }); toast.success(on ? "Archived." : "Restored."); await load(true); onchanged(); }
+    try { await db.updateProposal(id, { archived_at: on ? new Date().toISOString() : null }); toast.success(on ? "Archived." : "Restored."); await load(true); onchanged(); follow(); }
     catch (e) { toast.error(messageOf(e, "That didn't go through.")); }
     finally { busy = false; }
   }
@@ -504,7 +543,7 @@
       await db.deleteProposal(id);
       toast.success(`${quoteNo(p)} was deleted.`);
       onchanged();
-      location.hash = "#/quotes";
+      location.hash = back.href;
     } catch (e) {
       toast.error(messageOf(e, "Couldn't delete it."));
     }
@@ -549,20 +588,90 @@
     if (typeof pid === "string") { converting = false; location.hash = `#/projects/${pid}`; }
   }
 
-  const head = $derived.by(() => {
+  // Where it has been, in one quiet line under the title.
+  const facts = $derived.by(() => {
     if (!p) return "";
-    const parts = [quoteNo(p)];
-    if (p.version) parts.push(`version ${p.version}${p.revising ? `, revising version ${p.version + 1}` : ""}`);
+    const parts: string[] = [];
+    if (p.version) parts.push(`Version ${p.version}${p.revising ? `, revising version ${p.version + 1}` : ""}`);
     if (p.last_sent_at) parts.push(`${p.link_only ? "published" : "sent"} ${shortDate(p.last_sent_at)}`);
     if (p.view_count) parts.push(`viewed ${p.view_count} ${p.view_count === 1 ? "time" : "times"}${p.last_viewed_at ? `, last ${shortDate(p.last_viewed_at)}` : ""}`);
+    if (p.status !== "accepted" || p.revising) parts.push(`valid until ${shortDate(`${draft?.valid_until || p.valid_until}T12:00:00`)}`);
     return parts.join(" · ");
   });
   const lastChange = $derived(events.find((e) => e.kind === "changes_requested"));
+
+  // The headline number: what was accepted, or what the quote comes to as it opens for the client.
+  const worth = $derived.by(() => {
+    if (!p) return null;
+    if (p.status === "accepted" && p.accepted_once !== null && !p.revising) { const v = quoteValue(p); return { once: v.once, monthly: v.monthly, note: "accepted" }; }
+    if (!doc) return null;
+    const t = totals(doc, doc.default_tier, []);
+    return { once: t.once_total, monthly: t.monthly_total, note: doc.tiers.length > 1 ? `with ${tierName(doc.default_tier, doc)}` : "" };
+  });
+
+  // ---------------------------------------------------------------------------
+  // The next step
+  // ---------------------------------------------------------------------------
+  const today = localDay();
+  const missing = $derived(p && draft && editable
+    ? quoteMissing({ owner: !!parseOwner(draft.owner), title: draft.title, recipient_email: draft.recipient_email, valid_until: draft.valid_until, problem, total: (worth?.once ?? 0) + (worth?.monthly ?? 0), today })
+    : []);
+  const guide = $derived(p && draft ? quoteGuide(
+    { ...p, recipient_name: draft.recipient_name || owner?.contact || "", recipient_email: draft.recipient_email.trim() || null, valid_until: draft.valid_until || p.valid_until },
+    {
+      emailReady, missing, project: project ? { id: project.id, name: project.name } : null, acceptedBy: accepted?.signer_name ?? null,
+      change: lastChange ? { name: String(lastChange.detail.name ?? "The client"), message: String(lastChange.detail.message ?? "") } : null,
+    }) : null);
+  // The same Send (or Publish) the next step offers, within reach while you edit.
+  const quick = $derived(editable ? guide?.actions.find((a) => a.kind === "primary" && (a.act === "send" || a.act === "publish")) ?? null : null);
+  const canRevise = $derived(!!p && !editable && !["revoked", "declined"].includes(p.status));
+  async function revise() {
+    if (!p) return;
+    const v = p.version;
+    await rpc("proposal_revise", {}, `Revising. The client sees version ${v} until you ${goLive} this one.`);
+    if (p?.revising) tab = "edit";
+  }
+  async function discardRevision() {
+    if (!p) return;
+    if (!(await confirm.ask({ title: "Discard this revision?", body: `Your edits since version ${p.version} are dropped, and the quote goes back to what the client has now.`, action: "Discard revision", danger: true }))) return;
+    rpc("proposal_discard_revision", {}, "Revision discarded.");
+  }
+  function act(a: GuideAction) {
+    if (a.act === "fix") { const m = missing[0]; if (m) showField(m.section, m.field); }
+    else if (a.act === "send") openSend("send");
+    else if (a.act === "resend") openSend("resend");
+    else if (a.act === "publish") publishNow();
+    else if (a.act === "unschedule") rpc("proposal_unschedule", {}, "Schedule cancelled.");
+    else if (a.act === "discard") discardRevision();
+    else if (a.act === "copy") copyLink();
+    else if (a.act === "declined") rpc("proposal_set_declined", { p_declined: true }, "Marked declined.");
+    else if (a.act === "reopen") rpc("proposal_set_declined", { p_declined: false }, "Reopened.");
+    else if (a.act === "revise") revise();
+    else if (a.act === "convert") openConvert();
+    else if (a.act === "extend") showField("details", "q-valid");
+    else if (a.act === "newlink") rpc("proposal_new_link", {}, "New link made. The quote is back on.");
+    else if (a.act === "restore") archive(false);
+    else if (a.act === "duplicate") duplicate();
+  }
+  // Moving it by hand: only where a quote can go without the client (declined and back, archived and back).
+  const stageNow = $derived<QuoteStage>(p ? quoteStage(p) : "draft");
+  const moves = $derived(p ? quoteMoves(p) : []);
+  function moveTo(to: string, el: HTMLSelectElement) {
+    if (!p) return;
+    // The select shows where the quote is; it follows once the move has gone through.
+    el.value = stageNow;
+    if (to === "archived") archive(true);
+    else if (p.archived_at) archive(false);
+    else if (to === "declined") rpc("proposal_set_declined", { p_declined: true }, "Marked declined.");
+    else if (p.status === "declined") rpc("proposal_set_declined", { p_declined: false }, "Reopened.");
+  }
   const more = $derived.by((): MenuItem[] => {
     if (!p) return [];
     const m: MenuItem[] = [];
     if (p.version) m.push({ label: "View as client", hint: "Doesn't count as a view", onselect: () => window.open(viewAsClient(p!.token), "_blank", "noopener") });
     m.push({ label: "Copy client link", onselect: copyLink });
+    if (canRevise) m.push({ label: "Revise", hint: "A new version, at the same link", onselect: revise });
+    if (!project && ["accepted", "sent", "viewed", "changes_requested"].includes(p.status) && !p.revising) m.push({ label: "Convert to project", onselect: openConvert });
     m.push({ label: "Duplicate", onselect: duplicate });
     m.push({ label: "Save as template", onselect: () => { templateName = draft?.title ?? ""; templating = true; } });
     if (p.version && p.status !== "accepted" && p.status !== "revoked") m.push({ label: p.link_only ? "Email it to the client" : "Email it again", onselect: () => openSend("resend") });
@@ -577,75 +686,58 @@
   const paid = $derived(payments.filter((m) => m.status === "paid").reduce((s, m) => s + m.amount, 0));
 </script>
 
-<a class="back" href="#/quotes"><Icon name="arrow-left" size={14} /> All quotes</a>
-
 {#if p === undefined}
-  <LoadState error={loadError} what="this quote" onretry={() => { loadError = ""; load(true); }} />
+  <div class="pane"><LoadState error={loadError} what="this quote" onretry={() => { loadError = ""; load(true); }} /></div>
 {:else if p === null || !draft}
-  <p class="empty">This quote doesn't exist or was deleted.</p>
+  <div class="pane"><a class="back" href={back.href}><Icon name="arrow-left" size={14} /> {back.label}</a><p class="empty">This quote doesn't exist or was deleted.</p></div>
 {:else}
   {@const d = draft}
-  <header class="head">
-    <div class="titles">
-      <p class="eyebrow">{head}</p>
-      <h1 use:pageHeading>{titleFilled || "Untitled quote"}</h1>
-      <div class="state">
-        <span class="pill st-{p.status}"><i aria-hidden="true"></i>{statusLabel(p)}</span>
-        {#if p.revising}<span class="tag">Revising</span>{/if}
-        {#if p.archived_at}<span class="tag">Archived</span>{/if}
-        {#if owner}<a class="owner" href={owner.href}>{owner.kind}: {owner.label}</a>{/if}
-        {#if project}<a class="owner" href="#/projects/{project.id}">Project: {project.name}</a>{/if}
-      </div>
-    </div>
-    <div class="acts">
-      <span class="saved" class:bad={!!problem || !!saveError} role="status">{saveText}</span>
-      {#if p.status === "draft" || p.status === "scheduled"}
-        <button class="btn" disabled={busy || saving} onclick={saveDraft}>Save draft</button>
-        <button class="btn" class:primary={!emailReady} disabled={busy} onclick={publishNow}>Publish</button>
-        {#if emailReady}<button class="btn primary" disabled={busy} onclick={() => openSend("send")}>{p.status === "scheduled" ? "Send now" : "Send"}</button>{/if}
-      {:else if p.revising}
-        <button class="btn" disabled={busy} onclick={() => rpc("proposal_discard_revision", {}, "Revision discarded.")}>Discard revision</button>
-        <button class="btn" disabled={busy || saving} onclick={saveDraft}>Save draft</button>
-        <button class="btn" class:primary={!emailReady} disabled={busy} onclick={publishNow}>Publish revision</button>
-        {#if emailReady}<button class="btn primary" disabled={busy} onclick={() => openSend("send")}>Send revision</button>{/if}
-      {:else if p.status === "revoked"}
-        <button class="btn primary" disabled={busy} onclick={() => rpc("proposal_new_link", {}, "New link made. The quote is back on.")}>Make a new link</button>
-      {:else if p.status === "declined"}
-        <button class="btn" disabled={busy} onclick={() => rpc("proposal_set_declined", { p_declined: false }, "Reopened.")}>Reopen</button>
-      {:else}
-        <button class="btn" disabled={busy} onclick={() => rpc("proposal_revise", {}, `Revising. The client sees version ${p!.version} until you ${goLive} this one.`)}>Revise</button>
-        {#if !project && ["accepted", "sent", "viewed", "changes_requested"].includes(p.status)}
-          <button class="btn" class:primary={p.status === "accepted"} disabled={busy} onclick={openConvert}>Convert to project</button>
+  <div class="pane">
+    <PaneHead title={titleFilled || "Untitled quote"} {back} view={quotesView} {id} base="#/quotes/" noun="quote" items={more}>
+      <p class="contact">
+        <span class="num">{quoteNo(p)}</span>
+        {#if owner}<span>For <a href={owner.href}>{owner.label}</a>, a {owner.kind.toLowerCase()}</span>{:else if d.recipient_name}<span>For {d.recipient_name}</span>{/if}
+        {#if project}<a href="#/projects/{project.id}">Project: {project.name}</a>{/if}
+      </p>
+      {#if facts}<p class="facts">{facts}</p>{/if}
+      {#snippet value()}
+        {#if worth}
+          <span class="big num">{worth.once || !worth.monthly ? usd(worth.once) : usd(worth.monthly)}{#if worth.monthly && !worth.once}<small>/mo</small>{/if}</span>
+          {#if worth.monthly && worth.once}<span class="under muted num">plus {usd(worth.monthly)}/mo</span>{/if}
+          {#if worth.note}<span class="under muted">{worth.note}</span>{/if}
         {/if}
-      {/if}
-      <Menu label="More actions for {quoteNo(p)}" items={more} />
+      {/snippet}
+    </PaneHead>
+
+    {#if guide}
+      <Guide {guide} onact={act} {busy}>
+        {#if p.revising}<span class="tag warn">Revising</span>{/if}
+        {#if p.status === "scheduled"}<span class="tag">Scheduled</span>{/if}
+        {#if p.status === "sent" && p.link_only}<span class="tag">Not emailed</span>{/if}
+        <label for="quote-stage">Stage</label>
+        <select id="quote-stage" class="standsel" value={stageNow} disabled={busy} onchange={(e) => moveTo(e.currentTarget.value, e.currentTarget)}>
+          <option value={stageNow}>{QUOTE_STAGE_LABEL[stageNow]}</option>
+          {#each moves as m (m)}<option value={m}>{QUOTE_STAGE_LABEL[m]}</option>{/each}
+        </select>
+      </Guide>
+    {/if}
+
+    <div class="seg swap" role="group" aria-label="Show">
+      <button type="button" aria-pressed={tab === "edit"} onclick={() => (tab = "edit")}>{editable ? "Edit" : "Details"}</button>
+      <button type="button" aria-pressed={tab === "preview"} onclick={() => (tab = "preview")}>Preview</button>
     </div>
-  </header>
-
-  {#if p.scheduled_at}
-    <div class="callout" role="note"><strong>Scheduled to send {dateTime(p.scheduled_at)}.</strong> <p>To {p.recipient_email}. <button class="linkbtn" disabled={busy} onclick={() => rpc("proposal_unschedule", {}, "Schedule cancelled.")}>Cancel the schedule</button></p></div>
-  {/if}
-  {#if p.revising}
-    <div class="callout warn" role="note"><strong>You're revising {quoteNo(p)}.</strong> <p>The client still sees version {p.version} until you {goLive} this revision. Same link, same number.</p></div>
-  {:else if p.status === "accepted"}
-    <div class="callout" role="note"><strong>Accepted {p.accepted_at ? shortDate(p.accepted_at) : ""}{accepted ? ` by ${accepted.signer_name}` : ""}.</strong> <p>It's locked, so it always matches what was accepted. Revise to make a new version for the client to accept again.</p></div>
-  {:else if !editable && p.status !== "revoked"}
-    <div class="callout" role="note"><strong>{p.link_only ? "Published quotes are locked." : "Sent quotes are locked."}</strong> <p>The client sees exactly what you {p.link_only ? "published" : "sent"}. To change the quote itself, press Revise: the client keeps seeing version {p.version} until you {goLive} the revision, at the same link. Recipient, Valid until, follow ups and internal notes stay editable now.</p></div>
-  {/if}
-  {#if p.status === "changes_requested" && lastChange}
-    <div class="callout warn" role="note"><strong>{String(lastChange.detail.name ?? "The client")} asked for changes {shortDate(lastChange.at)}.</strong> <p>{String(lastChange.detail.message ?? "")}</p></div>
-  {/if}
-  {#if p.status === "revoked"}
-    <div class="callout warn" role="note"><strong>The link is off.</strong> <p>The client sees "This quote isn't available". Make a new link to turn it back on.</p></div>
-  {/if}
-
-  <div class="tabs" role="group" aria-label="Show">
-    <button type="button" aria-pressed={tab === "edit"} aria-controls="qp-edit" onclick={() => (tab = "edit")}>Edit</button>
-    <button type="button" aria-pressed={tab === "preview"} aria-controls="qp-preview" onclick={() => (tab = "preview")}>Preview</button>
-  </div>
 
   <div class="qd">
-    <div class="ed" id="qp-edit" class:hide={tab !== "edit"}>
+    <div class="ed" id="qp-edit" class:off={tab !== "edit"}>
+      {#if !editable}
+        <div class="callout locked" role="note">
+          <div>
+            <strong>{p.status === "accepted" ? "Locked, so it always matches what was accepted." : p.status === "revoked" ? "Locked while the link is off." : p.status === "declined" ? "Locked while it is declined." : "Locked: this is the version the client has."}</strong>
+            <p>{canRevise ? `To change the quote itself, revise it. The client keeps seeing version ${p.version}, at the same link, until you ${goLive} the revision.` : p.status === "revoked" ? "Make a new link to work on it again." : "Reopen it to work on it again."} The recipient, Valid until, follow ups and internal notes can be changed any time.</p>
+          </div>
+          {#if canRevise}<button type="button" class="btn sm" disabled={busy} onclick={revise}>Revise</button>{/if}
+        </div>
+      {/if}
       <div class="sections" role="tablist" aria-label="Quote sections" tabindex="-1" onkeydown={sectionKeys}>
         {#each SECTIONS as x (x.id)}
           <button type="button" role="tab" id="qt-{x.id}" aria-selected={sec === x.id} aria-controls="qs-{x.id}" tabindex={sec === x.id ? 0 : -1} onclick={() => pickSection(x.id)}>
@@ -698,7 +790,7 @@
         </section>
       </div>
 
-      <fieldset class="plain" disabled={!editable}>
+      <fieldset class="plain" disabled={!editable} hidden={!["tiers", "rows", "addons", "pricing", "fine"].includes(sec)}>
 
         <div role="tabpanel" id="qs-tiers" aria-labelledby="qt-tiers" hidden={sec !== "tiers"}>
         <section class="card">
@@ -709,7 +801,7 @@
               {@const svc = linked("tier", t.key)}
               <li class="item">
                 <div class="itemhead">
-                  <span class="num muted">{i + 1}</span>
+                  <span class="idx num muted">{i + 1}</span>
                   <Field id="tier-{t.key}-name" label="Name" required>{#snippet children(a)}<input {...a} class="input" maxlength="60" bind:value={t.name} />{/snippet}</Field>
                   <div class="reorder">
                     <button type="button" class="iconbtn" aria-label="Move {t.name || 'tier'} up" disabled={i === 0} onclick={() => move(d.content.tiers, i, i - 1)}><Icon name="up" /></button>
@@ -986,10 +1078,22 @@
       </div>
     </div>
 
-    <aside class="pvcol" id="qp-preview" aria-label="Preview" class:hide={tab !== "preview"}>
-      {#if versionShown}<p class="callout">Showing version {versionShown.version} as it was sent. <button class="linkbtn" onclick={() => (versionShown = null)}>Back to the draft</button></p>{/if}
+    <aside class="pvcol" id="qp-preview" aria-label="Preview" class:off={tab !== "preview"}>
+      {#if versionShown}<p class="callout shown">Showing version {versionShown.version} as it was sent. <button class="linkbtn" onclick={() => (versionShown = null)}>Back to the draft</button></p>{/if}
       <QuotePreview {model} label="Preview of {quoteNo(p)}" />
     </aside>
+  </div>
+
+    <!-- A quote that is out has little to edit: the bar shows once there is something to save. -->
+    {#if editable || dirty || saving || savedAt || problem || saveError}
+      <div class="savebar" class:bad={!!problem || !!saveError} role="region" aria-label="Save">
+        <p class="saved" role="status">{saveText}</p>
+        <div class="sbtns">
+          <button type="button" class="btn sm" disabled={busy || saving || (!editable && !dirty)} onclick={saveDraft}>{editable ? "Save draft" : "Save"}</button>
+          {#if quick}<button type="button" class="btn sm primary" disabled={busy} onclick={() => act(quick)}>{quick.label}</button>{/if}
+        </div>
+      </div>
+    {/if}
   </div>
 
   {#if settings}
@@ -1073,29 +1177,40 @@
 {/snippet}
 
 <style>
-  .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
-  .titles { min-width: 0; }
-  h1 { font-size: var(--fs-2xl); letter-spacing: -0.035em; line-height: 1.1; margin: 4px 0 10px; overflow-wrap: anywhere; }
-  .state { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: var(--fs-md); }
-  .owner { color: var(--lime); text-decoration: none; font-size: var(--fs-sm); }
-  .owner:hover { text-decoration: underline; }
-  .tag { font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--warning); }
-  .acts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-  .saved { font-size: var(--fs-sm); color: var(--muted); margin-right: 4px; max-width: 360px; }
-  .saved.bad { color: var(--warning); }
-  .pill { display: inline-flex; align-items: center; gap: 7px; font-size: var(--fs-sm); font-weight: 600; color: var(--text); white-space: nowrap; }
-  .pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
-  .st-draft i, .st-revoked i, .st-declined i, .st-expired i { background: var(--st-lost); }
-  .st-scheduled i { background: var(--st-contacted); }
-  .st-sent i, .st-viewed i { background: var(--st-proposal); }
-  .st-changes_requested i { background: var(--warning); }
-  .st-accepted i { background: var(--st-won); }
+  .facts { margin-top: 4px; font-size: var(--fs-sm); color: var(--muted); }
+  .big { display: block; font-size: var(--fs-xl); font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
+  .big small { font-size: var(--fs-sm); color: var(--muted); font-weight: 500; letter-spacing: 0; margin-left: 2px; }
+  .under { display: block; font-size: var(--fs-xs); }
+  .standsel { height: var(--control-sm); padding: 0 26px 0 9px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); background-color: var(--surface-2); background-position: right 8px center; font-size: var(--fs-sm); font-weight: 550; color: var(--text); }
+  .standsel:hover:not(:disabled) { border-color: rgba(255, 255, 255, 0.24); }
   .callout strong { font-weight: 600; }
-  .tabs { display: none; }
-  .qd { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 46%); gap: 16px; align-items: start; }
+  .callout { margin-bottom: 0; }
+  .locked { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; }
+  .locked > div { flex: 1 1 320px; min-width: 0; }
+  .locked p { font-size: var(--fs-sm); }
+
+  /* The editor and the preview take turns, until the pane has room for both. */
+  .swap { align-self: flex-start; }
+  .qd { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .ed { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-  .pvcol { position: sticky; top: 16px; height: calc(100dvh - 32px); display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .pvcol { display: flex; flex-direction: column; gap: 10px; min-width: 0; height: calc(100dvh - 150px); min-height: 520px; }
+  .off { display: none; }
+  @container (min-width: 1080px) {
+    .swap { display: none; }
+    .qd { display: grid; grid-template-columns: minmax(0, 1fr) minmax(400px, 46%); align-items: start; }
+    .ed.off { display: flex; }
+    .pvcol.off { display: flex; }
+    .pvcol { position: sticky; top: 12px; height: calc(100dvh - 236px); min-height: 480px; }
+  }
+
+  /* Where saving stands, and Save itself, always on screen at the foot of the pane. */
+  .savebar { position: sticky; bottom: 12px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; padding: 8px 8px 8px 14px; border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--surface-2); box-shadow: var(--shadow-md); }
+  .savebar.bad { border-color: rgba(245, 176, 46, 0.45); }
+  .saved { flex: 1 1 200px; min-width: 0; font-size: var(--fs-sm); color: var(--text-2); overflow-wrap: anywhere; }
+  .savebar.bad .saved { color: var(--warning); }
+  .sbtns { display: flex; gap: 6px; margin-left: auto; }
   fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+  fieldset.plain[hidden] { display: none; }
   .card { display: flex; flex-direction: column; gap: 12px; }
   .card-head { margin-bottom: 0; flex-wrap: wrap; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -1115,7 +1230,7 @@
   .spaced > .item { padding: 18px; gap: 14px; }
   .itemhead { display: flex; gap: 10px; align-items: flex-end; }
   .itemhead > :global(.field) { flex: 1; }
-  .num { width: 18px; padding-bottom: 12px; font-size: var(--fs-sm); }
+  .idx { width: 18px; padding-bottom: 12px; font-size: var(--fs-sm); }
   .reorder { display: flex; gap: 2px; padding-bottom: 6px; }
   .flags { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
   .check { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-md); color: var(--text-2); }
@@ -1161,29 +1276,22 @@
   .tl li:first-child { border-top: 0; }
   .tl li > span:first-child { overflow-wrap: anywhere; }
   .tl li > span:last-child, .tl li > button { flex: none; }
-  .sig { font-family: "Brush Script MT", "Segoe Script", cursive; font-size: var(--fs-lg); }
+  .sig { font-style: italic; font-weight: 500; font-size: var(--fs-lg); }
   .conv { display: flex; flex-direction: column; gap: 14px; }
   .conv :global(.input) { width: 100%; }
-  .hide { display: flex; }
-  @media (max-width: 1100px) {
-    .tabs { display: flex; gap: 4px; padding: 4px; margin-bottom: 14px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
-    .tabs button { flex: 1; padding: 8px 14px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font-weight: 600; font-size: var(--fs-md); }
-    .tabs button[aria-pressed="true"] { color: var(--ink); background: var(--lime); }
-    .qd { grid-template-columns: minmax(0, 1fr); }
-    .hide { display: none; }
-    .pvcol { position: static; height: calc(100dvh - 120px); }
-  }
-  @media (max-width: 640px) {
-    h1 { font-size: var(--fs-xl); }
+  /* A narrow pane (a phone, or the pane beside the list): one column of fields. */
+  @container (max-width: 620px) {
     .grid, .grid3, .grid4 { grid-template-columns: 1fr; }
     .rowbody { padding-left: 0; }
     .cell { width: calc(50% - 7px); }
-    .saved { width: 100%; }
   }
-  .sections { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
-  .sections button { min-height: 36px; padding: 0 14px; border-radius: var(--radius-pill); border: 1px solid var(--line-2); background: transparent; color: var(--text-2); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+  @media (pointer: coarse) { .standsel { height: 36px; } }
+  /* The editor's sections: one quiet row of tabs, the open one filled in. */
+  .sections { display: flex; flex-wrap: wrap; gap: 2px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+  .sections button { height: 32px; padding: 0 11px; border: 0; border-radius: var(--radius-md); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-sm); font-weight: 550; cursor: pointer; white-space: nowrap; transition: background 0.12s, color 0.12s; }
   .sections button:hover { color: var(--text); background: var(--surface-2); }
-  .sections button[aria-selected="true"] { background: var(--lime); border-color: var(--lime); color: var(--on-lime); }
+  .sections button[aria-selected="true"] { background: var(--surface-3); color: var(--text); font-weight: 600; }
+  @media (pointer: coarse) { .sections button { height: 40px; } }
   [role="tabpanel"] { display: flex; flex-direction: column; gap: var(--gap, 16px); }
   [role="tabpanel"][hidden] { display: none; }
 </style>

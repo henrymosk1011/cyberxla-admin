@@ -1,10 +1,31 @@
+<script lang="ts" module>
+  // Clients you said don't get patch reports, so their page stops suggesting
+  // them. Remembered in this browser only; switching reports on forgets it.
+  const KEY = "clients.noReports";
+  function remembered(): string[] {
+    try {
+      const v: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+      return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  }
+  export const noReports = $state({ ids: remembered() });
+  export function setNoReports(id: string, on: boolean) {
+    if (noReports.ids.includes(id) === on) return;
+    noReports.ids = on ? [...noReports.ids, id] : noReports.ids.filter((x) => x !== id);
+    try { localStorage.setItem(KEY, JSON.stringify(noReports.ids)); } catch { /* not remembered; fine */ }
+  }
+</script>
+
 <script lang="ts">
-  // Reports for one client: whether they are on, their Action1 group, who gets
-  // them, computers to always leave off, their UniFi console, and recent
-  // reports. The card shows the settings; Edit opens the form.
+  // Patch reports for one client: whether they are on, their Action1 group,
+  // who gets them, computers to always leave off, their UniFi console, and
+  // recent reports. The card shows the settings; Edit opens the form.
   import { tick, untrack } from "svelte";
   import db from "$db";
   import Field from "./Field.svelte";
+  import Icon from "./Icon.svelte";
   import Modal from "./Modal.svelte";
   import ReportPill from "./ReportPill.svelte";
   import { parseEmails, parseNames, periodLabel, reportState } from "../lib/reports.ts";
@@ -26,6 +47,16 @@
   let formError = $state("");
   let busy = $state(false);
   let editing = $state(false);
+
+  // Nothing has ever been filled in: the card says so in one line instead of a column of "Not set".
+  const untouched = $derived(!client.reports_enabled && !client.action1_group && !to0 && !cc0 && !offCount && !client.unifi_console);
+  const skipped = $derived(noReports.ids.includes(client.id));
+
+  /** Open the form. From the client's next step it opens with sending already ticked. */
+  export function edit(on = false) {
+    if (on) form.enabled = true;
+    editing = true;
+  }
 
   function fill() {
     form = { group: client.action1_group ?? "", to: to0, cc: cc0, enabled: !!client.reports_enabled, off: off0, unifi: client.unifi_console ?? "" };
@@ -73,7 +104,8 @@
     busy = true;
     try {
       await db.updateClient(client.id, { action1_group: group || null, report_recipients: to.emails, report_cc: cc.emails, reports_enabled: form.enabled, report_exclude: off, unifi_console: unifi || null });
-      toast.success("Report settings saved.");
+      if (form.enabled) setNoReports(client.id, false);
+      toast.success(form.enabled && !client.reports_enabled ? "Patch reports are on." : "Report settings saved.");
       editing = false;
       onsaved();
     } catch (err) {
@@ -94,15 +126,20 @@
 </script>
 
 <section class="card">
-  <div class="card-head"><h2>Reports</h2><button class="btn sm" onclick={() => (editing = true)}>Edit<span class="sr-only"> report settings</span></button></div>
-  <dl class="factlist">
-    <div><dt>Sending</dt><dd><ReportPill label={client.reports_enabled ? "On, weekly and monthly" : "Off"} tone={client.reports_enabled ? "good" : "muted"} /></dd></div>
-    <div><dt>Action1 group</dt><dd class:unset={!client.action1_group}>{client.action1_group || "Not set"}</dd></div>
-    <div><dt>Send to</dt><dd class:unset={!to0}>{to0 || "Not set"}</dd></div>
-    {#if cc0}<div><dt>Cc</dt><dd>{cc0}</dd></div>{/if}
-    <div><dt>Always left off</dt><dd class:unset={!offCount}>{offCount ? `${offCount} ${offCount === 1 ? "computer" : "computers"}` : "None"}</dd></div>
-    <div><dt>UniFi console</dt><dd class:unset={!client.unifi_console}>{client.unifi_console || "Not set"}</dd></div>
-  </dl>
+  <div class="card-head"><h2>Patch reports</h2>{#if untouched}<button class="btn sm" onclick={() => edit(true)}>Set up<span class="sr-only"> patch reports</span></button>
+    {:else}<button class="btn ghost sm" onclick={() => edit()}><Icon name="edit" size={14} /> Edit<span class="sr-only"> patch reports</span></button>{/if}</div>
+  {#if untouched}
+    <p class="off">{skipped ? "Off. You said this client doesn't get patch reports." : "Off. No patch report goes to this client yet."}</p>
+  {:else}
+    <dl class="factlist">
+      <div><dt>Sending</dt><dd><ReportPill label={client.reports_enabled ? "On, weekly and monthly" : "Off"} tone={client.reports_enabled ? "good" : "muted"} /></dd></div>
+      <div><dt>Action1 group</dt><dd class:unset={!client.action1_group}>{client.action1_group || "Not set"}</dd></div>
+      <div><dt>Send to</dt><dd class:unset={!to0}>{to0 || "Not set"}</dd></div>
+      {#if cc0}<div><dt>Cc</dt><dd>{cc0}</dd></div>{/if}
+      <div><dt>Always left off</dt><dd class:unset={!offCount}>{offCount ? `${offCount} ${offCount === 1 ? "computer" : "computers"}` : "None"}</dd></div>
+      <div><dt>UniFi console</dt><dd class:unset={!client.unifi_console}>{client.unifi_console || "Not set"}</dd></div>
+    </dl>
+  {/if}
   {#if changed && !editing}<p class="draft">You have unsaved changes here. <button class="linkbtn" onclick={() => (editing = true)}>Keep editing</button></p>{/if}
   {#if reports.length}
     <ul class="recent">
@@ -114,7 +151,7 @@
   {/if}
 </section>
 
-<Modal open={editing} title="Report settings" onclose={() => (editing = false)} persistent={changed}>
+<Modal open={editing} title="Patch report settings" onclose={() => (editing = false)} persistent={changed}>
   <form class="form" onsubmit={save} novalidate>
     <label class="check"><input type="checkbox" bind:checked={form.enabled} /> Send weekly and monthly reports</label>
     <Field id="r-group" label="Action1 group" hint="Exactly as named in Action1." error={errors.group}>{#snippet children(a)}<input {...a} class="input" maxlength="80" autocomplete="off" bind:value={form.group} />{/snippet}</Field>
@@ -147,4 +184,5 @@
   .recent { list-style: none; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-sm); }
   .recent li { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
   .recent a { color: var(--text); }
+  .off { font-size: var(--fs-md); color: var(--text-2); }
 </style>

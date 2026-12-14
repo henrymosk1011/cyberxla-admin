@@ -98,7 +98,7 @@ function clientFromLead(l: Lead): string {
 leads.filter((l) => l.status === "won").slice(0, 7).forEach(clientFromLead);
 {
   const id = uuid();
-  clients.push({ id, created_at: new Date(now - 400 * 86400000).toISOString(), updated_at: new Date(now - 20 * 86400000).toISOString(), company: "Starlight Hospice", contact_name: "Dana Ortiz", email: "dana@starlighthospice.example", phone: "3235550142", address: "1200 Sunset Blvd, Los Angeles, CA", status: "active", started_on: "2025-08-01", workstations: 42, servers: 3, notes: "Renews every August. Prefers calls over email.", lead_id: null, ...NO_REPORTS });
+  clients.push({ id, created_at: new Date(now - 400 * 86400000).toISOString(), updated_at: new Date(now - 20 * 86400000).toISOString(), company: "Brightwater Hospice", contact_name: "Dana Ortiz", email: "dana@brightwaterhospice.example", phone: "3235550142", address: "1200 Sunset Blvd, Los Angeles, CA", status: "active", started_on: "2025-08-01", workstations: 42, servers: 3, notes: "Renews every August. Prefers calls over email.", lead_id: null, ...NO_REPORTS });
   ([["mdr", "24/7 MDR", 650, 1], ["patching", "Patching", 10, 48], ["hipaa", "HIPAA Security Support", 400, 1], ["cloudbackup", "Microsoft 365 and Google Backup", 4, 42]] as const).forEach(([sid, nm, unit, qty], i) =>
     clientServices.push({ id: uuid(), client_id: id, service_id: sid, name: nm, billing: "monthly", unit_amount: unit, quantity: qty, amount: total(unit, qty), notes: i === 0 ? "Discounted 10% (3-year term)" : null, sort: i * 10 }));
 }
@@ -119,14 +119,14 @@ function seedProject(owner: { lead_id?: string; client_id?: string }, name: stri
   lines.forEach(([sid, nm, billing, unit, qty], i) =>
     projectServices.push({ id: uuid(), project_id: id, service_id: sid, name: nm, billing, unit_amount: unit, quantity: qty, amount: total(unit, qty), notes: null, sort: i * 10 }));
 }
-const starlight = clients.find((c) => c.company === "Starlight Hospice")!;
-seedProject({ client_id: starlight.id }, "Office Wi-Fi refresh", "proposed", 21, "Two floors, ~60 users. Guest network has to be fully separated from clinical.\nSite walk with Dana on the 14th.", [
+const hospice = clients.find((c) => c.company === "Brightwater Hospice")!;
+seedProject({ client_id: hospice.id }, "Office Wi-Fi refresh", "proposed", 21, "Two floors, ~60 users. Guest network has to be fully separated from clinical.\nSite walk with Dana on the 14th.", [
   [null, "On-site network survey", "once", 1200, 1], ["hardening", "Device Hardening", "once", 35, 45], ["firewall", "Firewall and Wi-Fi Security", "monthly", 150, 1],
 ]);
-seedProject({ client_id: starlight.id }, "Annual HIPAA risk analysis", "in_progress", 9, "Last year's report is in the shared drive.", [
+seedProject({ client_id: hospice.id }, "Annual HIPAA risk analysis", "in_progress", 9, "Last year's report is in the shared drive.", [
   ["risk", "Security Risk Assessment", "once", 3500, 1], ["policies", "Security Policies", "once", 2000, 1],
 ]);
-seedProject({ client_id: starlight.id }, "MFA rollout", "done", -30, null, [["mfa", "MFA Rollout", "once", 50, 42]]);
+seedProject({ client_id: hospice.id }, "MFA rollout", "done", -30, null, [["mfa", "MFA Rollout", "once", 50, 42]]);
 if (clients[0]) seedProject({ client_id: clients[0].id }, "Microsoft 365 migration", "potential", null, "Currently on GoDaddy email. Wants it done before tax season.", [
   [null, "Mailbox migration", "once", 85, 18], ["cloudbackup", "Microsoft 365 and Google Backup", "monthly", 4, 18],
 ]);
@@ -1111,7 +1111,7 @@ const quoteSettings: QuoteSettings = { notify_email: "henry@cyberx.la", reply_to
 const templates: ProposalTemplate[] = [{ id: uuid(), created_at: new Date(now - 5 * 86400000).toISOString(), updated_at: new Date(now - 5 * 86400000).toISOString(), name: "Google Workspace migration", title: "Google Workspace migration", content: normalizeDoc(templateSeed), internal: {} }];
 {
   const day = (n: number) => new Date(now + n * 86400000).toISOString().slice(0, 10);
-  const target = clients.find((c) => c.company === "Starlight Hospice")!;
+  const target = clients.find((c) => c.company === "Brightwater Hospice")!;
   const open = leads.filter((l) => ["new", "contacted", "proposal"].includes(l.status));
   const make = (o: { owner: { lead_id?: string; client_id?: string }; name: string; email: string; title: string; ago: number; costs?: Record<string, number> }) => {
     const id = uuid(), at = new Date(now - o.ago * 86400000).toISOString();
@@ -1124,14 +1124,14 @@ const templates: ProposalTemplate[] = [{ id: uuid(), created_at: new Date(now - 
     event(id, "created", {}, at);
     return p;
   };
-  const a = make({ owner: { client_id: target.id }, name: "Dana Ortiz", email: "dana@starlighthospice.example", title: "Google Workspace migration", ago: 9, costs: { "tier:pro": 1200 } });
+  const a = make({ owner: { client_id: target.id }, name: "Dana Ortiz", email: "dana@brightwaterhospice.example", title: "Google Workspace migration", ago: 9, costs: { "tier:pro": 1200 } });
   freeze(a);
   backdate(a, 9);
   Object.assign(a, { status: "accepted", first_viewed_at: new Date(now - 8 * 86400000).toISOString(), last_viewed_at: new Date(now - 7 * 86400000).toISOString(), view_count: 3 });
   const t = quoteTotals(proposalVersions.at(-1)!.content, "pro", ["usb"]);
   const accId = uuid();
   proposalAcceptances.push({ id: accId, proposal_id: a.id, version: 1, accepted_at: new Date(now - 7 * 86400000).toISOString(), tier: "pro", addons: ["usb"], lines: t.lines,
-    once_total: t.once_total / 100, monthly_total: t.monthly_total / 100, due_now: 0, signer_name: "Dana Ortiz", signer_title: "Administrator", signer_email: "dana@starlighthospice.example", signature: "Dana Ortiz", doc: proposalVersions.at(-1)!.content });
+    once_total: t.once_total / 100, monthly_total: t.monthly_total / 100, due_now: 0, signer_name: "Dana Ortiz", signer_title: "Administrator", signer_email: "dana@brightwaterhospice.example", signature: "Dana Ortiz", doc: proposalVersions.at(-1)!.content });
   Object.assign(a, { accepted_at: new Date(now - 7 * 86400000).toISOString(), accepted_version: 1, accepted_once: t.once_total / 100, accepted_monthly: 0 });
   event(a.id, "viewed", { count: 1 }, a.first_viewed_at!);
   event(a.id, "accepted", { tier: "pro", addons: ["usb"], by: "Dana Ortiz", once_total: t.once_total / 100 }, a.accepted_at!);

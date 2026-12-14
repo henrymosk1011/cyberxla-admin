@@ -1,15 +1,16 @@
 <script lang="ts">
+  // The Payments view of the quotes workspace: card payments on accepted
+  // quotes, and whether Stripe is connected. The workspace's own header (title,
+  // search, the Quotes | Payments switch) sits above it.
   import db from "$db";
   import LoadState from "../components/LoadState.svelte";
-  import PageHeader from "../components/PageHeader.svelte";
-  import QuotesNav from "../components/QuotesNav.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   import { dateTime } from "../lib/format.ts";
   import { messageOf, toast } from "../lib/toast.svelte.ts";
   import { usd } from "../../../supabase/functions/_shared/proposal.ts";
   import type { Payment, ProposalRow } from "../lib/types.ts";
 
-  let { proposals }: { proposals: ProposalRow[] } = $props();
+  let { proposals, q = "" }: { proposals: ProposalRow[]; /** The workspace's search: narrows the list by quote, kind or status. */ q?: string } = $props();
 
   type Status = { email: boolean; stripe: "off" | "test" | "live"; stripe_key: boolean; stripe_webhook: boolean; webhook_url: string };
   let status = $state<Status | null>(null);
@@ -36,35 +37,42 @@
   }
   const label = $derived(!status ? "" : status.stripe === "off" ? "Stripe not connected" : status.stripe === "test" ? "Connected (test mode)" : "Connected (live)");
   const quote = (id: string | null) => proposals.find((p) => p.id === id);
+  const kindOf = (m: Payment) => `${m.kind === "full" ? "Full" : m.kind === "deposit" ? "Deposit" : m.kind === "test" ? "Test" : "Balance"}${m.livemode ? "" : " (test mode)"}`;
+  const statusOf = (m: Payment) => (m.status === "paid" ? "Paid" : m.status === "pending" ? "Started" : m.status[0]!.toUpperCase() + m.status.slice(1));
+  const shown = $derived.by(() => {
+    const s = q.trim().toLowerCase();
+    if (!s || !list) return list ?? [];
+    return list.filter((m) => { const x = quote(m.proposal_id); return [x ? `Q${x.number}` : "", x?.title ?? "", kindOf(m), statusOf(m)].some((v) => v.toLowerCase().includes(s)); });
+  });
 </script>
 
-<PageHeader title="Quotes" sub="Card payments for deposits and full payments, through Stripe Checkout." />
-<QuotesNav current="payments" />
-
 {#if !status && !list}
-  <LoadState {error} what="payments" onretry={load} />
+  <div class="paywrap"><LoadState {error} what="payments" onretry={load} /></div>
 {:else}
-  <div class="cols">
+  <div class="paywrap cols">
     <div class="main">
       {#if fromStripe === "paid"}<p class="callout" role="status">Back from Stripe. The payment shows here once Stripe tells us (usually a few seconds). Reload if it isn't listed yet.</p>{/if}
       <section class="card flush">
-        <div class="card-head pad"><h2>Payments</h2></div>
-        {#if list && list.length}
+        <div class="card-head pad"><h2>Payments</h2>{#if q.trim() && list?.length}<span class="sub num">{shown.length} of {list.length}</span>{/if}</div>
+        {#if shown.length}
           <table class="table cards">
+            <caption class="sr-only">Card payments, newest first</caption>
             <thead><tr><th>Quote</th><th>Kind</th><th class="r">Amount</th><th>Status</th><th class="hide-sm">When</th></tr></thead>
             <tbody>
-              {#each list as m (m.id)}
+              {#each shown as m (m.id)}
                 {@const q = quote(m.proposal_id)}
                 <tr>
                   <td class="c-main">{#if q}<a href="#/quotes/{q.id}">Q{q.number}</a> <span class="muted">{q.title}</span>{:else}<span class="muted">{m.kind === "test" ? "Test payment" : "No quote"}</span>{/if}</td>
-                  <td>{m.kind === "full" ? "Full" : m.kind === "deposit" ? "Deposit" : m.kind === "test" ? "Test" : "Balance"}{m.livemode ? "" : " (test mode)"}</td>
+                  <td>{kindOf(m)}</td>
                   <td class="r num c-strong">{usd(Math.round(m.amount * 100))}</td>
-                  <td>{m.status === "paid" ? "Paid" : m.status === "pending" ? "Started" : m.status[0]!.toUpperCase() + m.status.slice(1)}</td>
+                  <td>{statusOf(m)}</td>
                   <td class="hide-sm muted">{dateTime(m.paid_at ?? m.created_at)}</td>
                 </tr>
               {/each}
             </tbody>
           </table>
+        {:else if list?.length}
+          <EmptyState title="No payments match" text="Try a quote number, a title, or a word like deposit or paid." />
         {:else}
           <EmptyState title="No payments yet" text="Payments from accepted quotes show here once Stripe is connected." />
         {/if}
@@ -96,6 +104,10 @@
 {/if}
 
 <style>
+  /* The body of the workspace: it scrolls on its own on a wide screen, like the leads board. */
+  .paywrap { flex: 1; min-height: 0; overflow: auto; padding: 16px 20px 32px; border-top: 1px solid var(--line); }
+  @media (max-width: 1099px) { .paywrap { overflow: visible; } }
+  @media (max-width: 640px) { .paywrap { padding: 14px 16px 24px; } }
   .card { display: flex; flex-direction: column; gap: 12px; }
   .card-head { margin-bottom: 0; }
   .pad { padding: 12px 12px 0; }

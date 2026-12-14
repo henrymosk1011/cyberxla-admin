@@ -2,8 +2,7 @@
   import db from "$db";
   import Confirm from "../components/Confirm.svelte";
   import LoadState from "../components/LoadState.svelte";
-  import PageHeader from "../components/PageHeader.svelte";
-  import SettingsNav from "../components/SettingsNav.svelte";
+  import SettingsHead from "../components/SettingsHead.svelte";
   import { messageOf, toast } from "../lib/toast.svelte.ts";
   import { thisWeek } from "../lib/reports.ts";
   import type { Client, ReportRow, ReportSettings } from "../lib/types.ts";
@@ -71,8 +70,7 @@
   }
 </script>
 
-<PageHeader title="Settings" sub="Report emails. Preview or live mode, and when reports are made and sent." />
-<SettingsNav current="report-settings" />
+<SettingsHead current="report-settings" sub="Preview or live mode, and when reports are made and sent." />
 
 {#if !saved}
   <LoadState error={loadError} what="the settings" onretry={() => { loadError = ""; load(); }} />
@@ -129,7 +127,7 @@
           {/each}
         </ul>
       {:else}
-        <p class="muted">No clients yet. Open a client and fill in its Reports card.</p>
+        <p class="muted">No clients yet. Open a client and fill in its Patch reports card.</p>
       {/if}
       {#if off}<p class="hint">{off} other {off === 1 ? "client doesn't" : "clients don't"} get reports.</p>{/if}
     </section>
