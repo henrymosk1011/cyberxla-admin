@@ -790,7 +790,7 @@
         </section>
       </div>
 
-      <fieldset class="plain" disabled={!editable}>
+      <fieldset class="plain" disabled={!editable} hidden={!["tiers", "rows", "addons", "pricing", "fine"].includes(sec)}>
 
         <div role="tabpanel" id="qs-tiers" aria-labelledby="qt-tiers" hidden={sec !== "tiers"}>
         <section class="card">
@@ -1210,6 +1210,7 @@
   .savebar.bad .saved { color: var(--warning); }
   .sbtns { display: flex; gap: 6px; margin-left: auto; }
   fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+  fieldset.plain[hidden] { display: none; }
   .card { display: flex; flex-direction: column; gap: 12px; }
   .card-head { margin-bottom: 0; flex-wrap: wrap; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -1275,7 +1276,7 @@
   .tl li:first-child { border-top: 0; }
   .tl li > span:first-child { overflow-wrap: anywhere; }
   .tl li > span:last-child, .tl li > button { flex: none; }
-  .sig { font-family: "Brush Script MT", "Segoe Script", cursive; font-size: var(--fs-lg); }
+  .sig { font-style: italic; font-weight: 500; font-size: var(--fs-lg); }
   .conv { display: flex; flex-direction: column; gap: 14px; }
   .conv :global(.input) { width: 100%; }
   /* A narrow pane (a phone, or the pane beside the list): one column of fields. */

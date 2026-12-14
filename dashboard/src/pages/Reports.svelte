@@ -78,13 +78,11 @@
   const isStage = (s: string): s is ReportStage => REPORT_STAGES.some((x) => x.key === s);
   const stageOf = (r: ReportRow) => reportStage(r, now);
   const counts = $derived(Object.fromEntries(REPORT_STAGES.map((s) => [s.key, rows.filter((r) => stageOf(r) === s.key).length])) as Record<ReportStage, number>);
+  // Reads the list every time, so it follows the open report when a reload moves it to another stage.
   const sel = $derived(rows.find((r) => r.id === selected) ?? null);
   // The stage showing: the open report's own, else the one asked for, else where you were, else the first with work in it.
   const at = $derived<ReportStage>(sel ? stageOf(sel) : isStage(stage) ? stage : isStage(v.stage) ? v.stage : REPORT_STAGES.find((s) => !s.closed && counts[s.key])?.key ?? "look");
   $effect(() => { v.stage = at; });
-  $inspect("DBG2", rows.map((r) => r.status[0]).join(""), rows.find((r) => r.id === selected)?.status);
-  $inspect("DBG3", sel?.status, sel === rows.find((r) => r.id === selected));
-  $inspect("DBG", selected, sel?.status, sel?.failure_count, Object.keys(sel?.failure_notes ?? {}).length, at, stage, v.stage);
   const here = $derived(REPORT_STAGES.find((s) => s.key === at)!);
 
   const q = $derived(v.q.trim().toLowerCase());
@@ -278,6 +276,7 @@
           <div class="ws-none">
             <p>{q ? "No reports match." : here.empty}</p>
             {#if !q && at === "look" && counts.scheduled}<a class="btn sm" href="#/reports?stage=scheduled">See what is scheduled</a>{/if}
+            {#if !q && at === "scheduled" && counts.look}<a class="btn sm" href="#/reports?stage=look">See what needs a look</a>{/if}
           </div>
         {/if}
       </section>
@@ -292,6 +291,7 @@
           <div class="ws-blank">
             <EmptyState title={q ? "No reports match" : `Nothing in ${here.label}`} text={q ? "Try another client, or a period like Weekly or November." : here.empty}>
               {#if !q && at === "look" && counts.scheduled}<a class="btn" href="#/reports?stage=scheduled">See what is scheduled</a>{/if}
+              {#if !q && at === "scheduled" && counts.look}<a class="btn" href="#/reports?stage=look">See what needs a look</a>{/if}
             </EmptyState>
           </div>
         {/if}

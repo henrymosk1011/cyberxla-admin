@@ -137,6 +137,17 @@ test("an accepted quote becomes a project, once", () => {
   assert.deepEqual(quoteGuide(quote({ status: "accepted" }), { ...ready, project: { id: "p1", name: "Move" } }).actions, [{ act: "link", label: "Open project", href: "#/projects/p1", kind: "primary" }]);
 });
 
+test("without email the link is the next step, never a send that cannot go", () => {
+  const off = { ...ready, emailReady: false };
+  for (const q of [quote({ status: "sent", version: 1, last_sent_at: "2026-03-09T18:00:00Z" }), quote({ status: "sent", version: 1, last_sent_at: "2026-03-01T18:00:00Z" }), quote({ status: "sent", version: 1, link_only: true }), quote({ status: "viewed", version: 1, view_count: 2 })]) {
+    const g = quoteGuide(q, off);
+    assert.ok(!g.actions.some((a) => a.act === "resend"), g.title);
+    assert.ok(g.actions.some((a) => a.act === "copy"), g.title);
+    assert.doesNotMatch(g.say, /Send it again|email it from here/);
+  }
+  assert.equal(main(quoteGuide(quote({ status: "viewed", version: 1, view_count: 1 }), off)), "Copy link");
+});
+
 test("the ways out each say how to come back", () => {
   assert.deepEqual(labels(quoteGuide(quote({ status: "declined" }), ready)), ["Reopen", "Duplicate"]);
   const expired = quoteGuide(quote({ status: "expired", valid_until: "2026-03-01" }), ready);

@@ -153,17 +153,30 @@ export function quoteGuide(p: Guided, ctx: QuoteContext): Guide {
     };
   }
 
+  // Without email there is nothing to send again from here: the link is the way.
+  const noEmail = ctx.emailReady === false;
+
   if (p.status === "sent") {
-    if (p.link_only) return { title: "Published. Send them the link", say: "Nobody was emailed. Copy the link and send it yourself, or email it from here.", actions: [{ ...copy, kind: "primary" }, { act: "resend", label: `Email it to ${who}` }, declined] };
+    if (p.link_only) {
+      return {
+        title: "Published. Send them the link",
+        say: noEmail ? "Nobody was emailed. Copy the link and send it yourself." : "Nobody was emailed. Copy the link and send it yourself, or email it from here.",
+        actions: [{ ...copy, kind: "primary" }, ...(noEmail ? [] : [{ act: "resend", label: `Email it to ${who}` }]), declined],
+      };
+    }
     const sent = p.last_sent_at ? `Sent ${shortDate(p.last_sent_at)} to ${p.recipient_email ?? who}.` : "";
     const days = p.last_sent_at ? daysSince(p.last_sent_at, now) : 0;
-    if (days >= 3) return { title: `Not opened after ${days} days`, say: `${sent} Send it again, or copy the link and message ${who} yourself.`.trim(), actions: [{ act: "resend", label: "Send again", kind: "primary" }, copy, declined] };
-    return { title: "Waiting for them to open it", say: `${sent} It moves to Viewed on its own when they open it.`.trim(), actions: [copy, { act: "resend", label: "Send again" }, declined] };
+    if (days >= 3) {
+      if (noEmail) return { title: `Not opened after ${days} days`, say: `${sent} Copy the link and message ${who} yourself.`.trim(), actions: [{ ...copy, kind: "primary" }, declined] };
+      return { title: `Not opened after ${days} days`, say: `${sent} Send it again, or copy the link and message ${who} yourself.`.trim(), actions: [{ act: "resend", label: "Send again", kind: "primary" }, copy, declined] };
+    }
+    return { title: "Waiting for them to open it", say: `${sent} It moves to Viewed on its own when they open it.`.trim(), actions: [copy, ...(noEmail ? [] : [{ act: "resend", label: "Send again" }]), declined] };
   }
 
   if (p.status === "viewed") {
     const opened = `Opened ${p.view_count === 1 ? "once" : `${p.view_count} times`}${p.last_viewed_at ? `, last ${shortDate(p.last_viewed_at)}` : ""}.`;
     const convert: GuideAction[] = ctx.project ? [] : [{ act: "convert", label: "Convert to project" }];
+    if (noEmail) return { title: "They have looked. Follow up", say: `${opened} Call ${who} while it is fresh, or copy the link into a message of your own.`, actions: [{ ...copy, kind: "primary" }, ...convert, declined] };
     return { title: "They have looked. Follow up", say: `${opened} Send it again with a short note, or call ${who} while it is fresh.`, actions: [{ act: "resend", label: "Send again", kind: "primary" }, copy, ...convert, declined] };
   }
 
