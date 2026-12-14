@@ -4,10 +4,10 @@
   import Menu from "../components/Menu.svelte";
   import ReportPill from "../components/ReportPill.svelte";
   import PageHeader from "../components/PageHeader.svelte";
-  import ReportsNav from "../components/ReportsNav.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   import SortTh from "../components/SortTh.svelte";
   import SortSelect from "../components/SortSelect.svelte";
+  import StageBar, { type StageTab } from "../components/StageBar.svelte";
   import LoadState from "../components/LoadState.svelte";
   import { messageOf, toast } from "../lib/toast.svelte.ts";
   import { dateTime } from "../lib/format.ts";
@@ -82,9 +82,16 @@
   const listed = $derived(rows.filter((r) => !r.cleared_at));
   const archived = $derived(rows.filter((r) => r.cleared_at));
   // Current: anything still to send, tests, and what went out in the last week.
-  const inView = $derived(show === "archived" ? archived : show === "all" ? listed : listed.filter((r) =>
+  const current = $derived(listed.filter((r) =>
     r.is_test || Date.parse(r.send_at) > now - WEEK || r.status === "scheduled" || r.status === "held" || r.status === "failed" || r.status === "sending"));
+  const inView = $derived(show === "archived" ? archived : show === "all" ? listed : current);
   const visible = $derived(inView.filter(matches));
+  // Which reports show, with how many match the search in each. Archived sits quieter at the end.
+  const tabs = $derived<StageTab[]>([
+    { key: "current", label: "This week", count: current.filter(matches).length },
+    { key: "all", label: "Last 4 months", count: listed.filter(matches).length },
+    { key: "archived", label: "Archived", count: archived.filter(matches).length, closed: true },
+  ]);
   // Test reports Archive test reports would take off the list.
   const archivableTests = $derived(listed.filter((r) => r.is_test && r.status !== "sending"));
   const sorted = $derived(sortReports(visible, sort.key, sort.dir));
@@ -112,6 +119,14 @@
   const count = (s: ReportRow["status"]) => rows.filter((r) => !r.is_test && r.status === s && now - Date.parse(r.send_at) <= 86400000).length;
   const needsLook = $derived(listed.filter((r) => !r.is_test && ["failed", "sending"].includes(r.status) && Date.parse(r.send_at) > now - WEEK).length);
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  // The key numbers, in one line under the title. A part with nothing to say is left out.
+  const summary = $derived.by(() => {
+    const parts: string[] = [];
+    if (count("scheduled")) parts.push(`${count("scheduled")} scheduled`);
+    if (count("held")) parts.push(`${count("held")} on hold`);
+    if (needsLook) parts.push(plural(needsLook, "needs a look", "need a look"));
+    return parts.join(" · ") || "Patch reports for your clients.";
+  });
 
   async function act(fn: () => Promise<unknown>, ok: string) {
     busy = true;
@@ -193,7 +208,7 @@
   }
 </script>
 
-<PageHeader title="Reports">
+<PageHeader title="Reports" sub={summary}>
   {#if settings}
     <!-- The mode is a status, with the way to change it beside it. -->
     <p class="mode" class:live={settings.mode === "live"}>
@@ -203,7 +218,6 @@
     </p>
   {/if}
 </PageHeader>
-<ReportsNav current="reports" />
 
 {#if !loaded}
   <LoadState error={loadError} what="reports" onretry={() => { loadError = ""; load(); }} />
@@ -227,12 +241,9 @@
     </div>
   </section>
 
-  <div class="filters">
-    <div class="seg" role="group" aria-label="Which reports">
-      <button aria-pressed={show === "current"} onclick={() => setShow("current")}>This week</button>
-      <button aria-pressed={show === "all"} onclick={() => setShow("all")}>Last 4 months</button>
-      <button aria-pressed={show === "archived"} onclick={() => setShow("archived")}>Archived{archived.length ? ` (${archived.length})` : ""}</button>
-    </div>
+  <div class="toolbar">
+    <StageBar label="Which reports" {tabs} value={show} onpick={(k) => setShow(k as typeof show)} />
+    <span class="spacer"></span>
     <input class="input search" type="search" placeholder="Search reports" aria-label="Search reports by client or period" bind:value={q} />
   </div>
 
@@ -336,8 +347,6 @@
   .next .muted { font-size: var(--fs-md); }
   .warn { color: var(--warning); font-size: var(--fs-sm); }
   .bulk { display: flex; gap: 8px; flex-wrap: wrap; }
-  .filters { margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; gap: 10px 12px; flex-wrap: wrap; }
-  .search { width: 240px; height: var(--control-md); flex: 0 1 240px; min-width: 0; }
   .list { margin-bottom: 16px; }
   .list .table { table-layout: fixed; }
   /* The sortable headings are their own component, so reach them by position. */

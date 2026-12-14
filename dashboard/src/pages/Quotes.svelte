@@ -4,7 +4,6 @@
   import db from "$db";
   import EmptyState from "../components/EmptyState.svelte";
   import Field from "../components/Field.svelte";
-  import Kpi from "../components/Kpi.svelte";
   import Menu from "../components/Menu.svelte";
   import Modal from "../components/Modal.svelte";
   import PageHeader from "../components/PageHeader.svelte";
@@ -12,6 +11,7 @@
   import QuotePill from "../components/QuotePill.svelte";
   import SortTh from "../components/SortTh.svelte";
   import SortSelect from "../components/SortSelect.svelte";
+  import StageBar, { type StageTab } from "../components/StageBar.svelte";
   import { by, pressed, text, type Sort, type SortDir } from "../lib/sort.ts";
   import { localDay, shortDate } from "../lib/format.ts";
   import { messageOf, toast } from "../lib/toast.svelte.ts";
@@ -39,6 +39,15 @@
     return live.filter((p) => [quoteNo(p), p.title, ownerOf(p, clients, leads)?.label ?? "", p.recipient_name, p.recipient_email ?? ""].some((v) => v.toLowerCase().includes(s)));
   });
   const counts = $derived(Object.fromEntries(PROPOSAL_STATUSES.map((st) => [st, searched.filter((p) => p.status === st).length])) as Record<ProposalStatus, number>);
+  // The status filter: All, Open, then each status that has quotes (or is showing).
+  // The ways out (declined, expired, revoked, archived) sit quieter at the end.
+  const CLOSED: ProposalStatus[] = ["declined", "expired", "revoked"];
+  const tabs = $derived<StageTab[]>([
+    { key: "all", label: "All", count: searched.length },
+    { key: "open", label: "Open", count: searched.filter((p) => OPEN.includes(p.status)).length },
+    ...PROPOSAL_STATUSES.filter((st) => counts[st] || filter === st).map((st) => ({ key: st, label: PROPOSAL_STATUS_LABEL[st], count: counts[st], closed: CLOSED.includes(st) })),
+    { key: "archived", label: "Archived", count: proposals.filter((p) => p.archived_at).length, closed: true },
+  ]);
 
   type Key = "number" | "client" | "title" | "total" | "status" | "sent" | "viewed" | "valid";
   const COLUMNS: { key: Key; label: string; first: SortDir; right?: boolean; hide?: "sm" | "md" }[] = [
@@ -82,6 +91,15 @@
       .sort(by((a, b) => sign * cmp[sort.key](a, b), (a, b) => b.number - a.number));
   });
   const stats = $derived(quoteStats(proposals));
+  // The key numbers, in one line under the title. A part with nothing to say is left out.
+  const summary = $derived.by(() => {
+    const parts: string[] = [];
+    if (stats.open) parts.push(`${stats.open} open worth ${usd(stats.openValue)}${stats.openMonthly ? `, plus ${usd(stats.openMonthly)}/mo` : ""}`);
+    if (stats.sentThisMonth) parts.push(`${stats.sentThisMonth} sent this month`);
+    if (stats.winRate !== null) parts.push(`${Math.round(stats.winRate * 100)}% win rate`);
+    if (stats.avgDaysToAccept !== null) parts.push(`${stats.avgDaysToAccept} ${stats.avgDaysToAccept === 1 ? "day" : "days"} to accept`);
+    return parts.join(" · ") || "Quotes you send. Quote requests from the website are on each lead's page.";
+  });
   const today = localDay();
 
   async function copy(p: ProposalRow) {
@@ -174,28 +192,16 @@
   }
 </script>
 
-<PageHeader title="Quotes" sub="Quotes you send. Quote requests from the website are on each lead's page.">
-  <input class="input search" type="search" placeholder="Search quotes" aria-label="Search quotes by number, client, title or recipient" bind:value={q} />
+<PageHeader title="Quotes" sub={summary}>
   <button class="btn primary" onclick={startNew}><Icon name="plus" size={14} /> New quote</button>
 </PageHeader>
 <QuotesNav current="quotes" />
 
-<div class="kpis four rise">
-  <section class="card hero"><Kpi hero label="Open quotes" value={usd(stats.openValue)} hint="{stats.open} sent and waiting{stats.openMonthly ? `, plus ${usd(stats.openMonthly)}/mo` : ''}" /></section>
-  <section class="card"><Kpi label="Sent this month" value={String(stats.sentThisMonth)} /></section>
-  <section class="card"><Kpi label="Win rate" value={stats.winRate === null ? "None yet" : `${Math.round(stats.winRate * 100)}%`} hint="accepted of decided" /></section>
-  <section class="card"><Kpi label="Time to accept" value={stats.avgDaysToAccept === null ? "None yet" : `${stats.avgDaysToAccept} days`} hint="average, from sent" /></section>
-</div>
-
-<div class="filters">
-  <div class="seg" role="group" aria-label="Status filter">
-    <button aria-pressed={filter === "all"} onclick={() => (filter = "all")}>All <span class="c">{searched.length}</span></button>
-    <button aria-pressed={filter === "open"} onclick={() => (filter = "open")}>Open <span class="c">{searched.filter((p) => OPEN.includes(p.status)).length}</span></button>
-    {#each PROPOSAL_STATUSES as st (st)}
-      {#if counts[st] || filter === st}<button aria-pressed={filter === st} onclick={() => (filter = st)}>{PROPOSAL_STATUS_LABEL[st]} <span class="c">{counts[st]}</span></button>{/if}
-    {/each}
-    <button aria-pressed={filter === "archived"} onclick={() => (filter = "archived")}>Archived <span class="c">{proposals.filter((p) => p.archived_at).length}</span></button>
-  </div>
+<div class="toolbar">
+  <StageBar label="Status filter" {tabs} value={filter} onpick={(k) => (filter = k as typeof filter)} />
+  <span class="spacer"></span>
+  <input class="input search" type="search" placeholder="Search quotes" aria-label="Search quotes by number, client, title or recipient" bind:value={q} />
+  <!-- Phones hide the table's headings, so sorting lives here. -->
   <div class="phonesort"><SortSelect id="quote-sort" columns={COLUMNS} {sort} onchange={(s) => (sort = s)} /></div>
 </div>
 
@@ -280,9 +286,6 @@
 </Modal>
 
 <style>
-  .kpis.four { grid-template-columns: 2fr 1fr 1fr 1fr; }
-  @media (max-width: 860px) { .kpis.four { grid-template-columns: 1fr 1fr; } }
-  .filters { display: flex; flex-direction: column; gap: 10px; }
   .phonesort { display: none; }
   .qn { color: var(--text); font-weight: 650; text-decoration: none; }
   .tag { margin-left: 6px; font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--warning); }
@@ -298,7 +301,7 @@
   .row { display: flex; justify-content: flex-end; gap: 8px; }
   @media (max-width: 1100px) { .table :global(.hide-md) { display: none; } .t2 { display: inline; } }
   @media (max-width: 640px) {
-    .phonesort { display: block; }
+    .phonesort { display: block; flex: 1 1 100%; }
     .grid2 { grid-template-columns: 1fr; }
     .table .u { display: inline; }
   }

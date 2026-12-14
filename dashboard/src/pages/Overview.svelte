@@ -7,13 +7,14 @@
   import db from "$db";
   import { kpis, stages, topServices, weekly } from "../lib/stats.ts";
   import { ago, money, moneyCompact, num, shortDate } from "../lib/format.ts";
-  import { LEAD_LABEL, type Attention } from "../lib/pipeline.ts";
+  import { LEAD_LABEL, LEAD_STAGES, PROSPECT_STAGES, leadStage, prospectStage, type Attention } from "../lib/pipeline.ts";
   import { describeEvent, ownerOf, quoteStats } from "../lib/quotes.ts";
   import { usd } from "../../../supabase/functions/_shared/proposal.ts";
   import type { Client, ClientService, Lead, Prospect, ProposalEvent, ProposalRow, Quote } from "../lib/types.ts";
 
-  // Home answers three questions in order: what needs me now, where does
-  // everything stand, and how is the business doing.
+  // Home answers three questions in order: where does everything stand (the
+  // whole path from prospect to client, on one line), what needs me now, and
+  // how is the business doing.
   let { leads, quotes, clients = [], clientLines = [], proposals = [], prospects = [], todo = [] }: {
     leads: Lead[]; quotes: Quote[]; clients?: Client[]; clientLines?: ClientService[]; proposals?: ProposalRow[]; prospects?: Prospect[];
     /** What is waiting on you, most urgent first. */
@@ -59,15 +60,21 @@
   const today = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   const waitingCount = $derived(todo.reduce((n, t) => n + t.count, 0));
 
-  // The path a business takes, with how many are at each stop right now.
-  const flow = $derived.by(() => {
-    const ps = prospects.filter((p) => !p.archived_at && !["converted", "declined"].includes(p.status));
-    const ready = ps.filter((p) => p.status === "audited").length;
+  // The path a business takes, with how many are at each stage right now.
+  // Every stage is a link to that stage's list. A dot marks the stages where
+  // the next move is yours.
+  const YOURS = new Set(["p:new", "p:audited", "p:responded", "l:new", "l:contacted", "l:won"]);
+  const journey = $derived.by(() => {
+    const wonOpen = leads.filter((l) => l.status === "won" && !clients.some((c) => c.lead_id === l.id)).length;
+    const lane = (kind: "p" | "l", base: string, stagesOf: { key: string; label: string; closed?: boolean }[], at: string[]) =>
+      stagesOf.filter((x) => !x.closed && x.key !== "converted").map((x) => {
+        const count = at.filter((k) => k === x.key).length;
+        const mine = x.key === "won" ? wonOpen : count;
+        return { key: x.key, label: x.label, count, href: `${base}?stage=${x.key}`, yours: YOURS.has(`${kind}:${x.key}`) && mine > 0 };
+      });
     return [
-      { href: "#/prospects", label: "Prospects", value: num(ps.length), hint: ready ? `${ready} ready to send` : ps.length ? "being worked" : "none yet" },
-      { href: "#/leads", label: "Open leads", value: num(k.openCount), hint: `${money(k.openMonthly)}/mo in play` },
-      { href: "#/quotes", label: "Open quotes", value: num(qs.open), hint: qs.open ? `${usd(qs.openValue)} one time${qs.openMonthly ? `, ${usd(qs.openMonthly)}/mo` : ""}` : "none waiting on a client" },
-      { href: "#/clients", label: "Active clients", value: num(activeClients.size), hint: `${money(mrr)}/mo recurring` },
+      { name: "Prospects", href: "#/prospects", say: "Businesses you found", stages: lane("p", "#/prospects", PROSPECT_STAGES, prospects.map(prospectStage)) },
+      { name: "Leads", href: "#/leads", say: "People who want a quote", stages: lane("l", "#/leads", LEAD_STAGES, leads.map(leadStage)) },
     ];
   });
   const rangeLabel = $derived(RANGES.find((r) => r.weeks === weeks)!.label);
@@ -75,10 +82,37 @@
 
 <PageHeader title="Home" sub={today} />
 
+<nav class="journey" aria-label="Your pipeline, from prospect to client">
+  {#each journey as lane (lane.name)}
+    <div class="lane">
+      <a class="lanehead" href={lane.href}><strong>{lane.name}</strong><span>{lane.say}</span></a>
+      <ol>
+        {#each lane.stages as x (x.key)}
+          <li>
+            <a class="stagecell" href={x.href}>
+              <span class="n num" class:zero={!x.count}>{x.count}</span>
+              <span class="l">{x.label}{#if x.yours}<i class="dot" aria-hidden="true"></i><span class="sr-only"> (your move)</span>{/if}</span>
+            </a>
+          </li>
+        {/each}
+      </ol>
+    </div>
+    <span class="join" aria-hidden="true"><Icon name="arrow-right" size={16} /></span>
+  {/each}
+  <div class="lane end">
+    <a class="lanehead" href="#/clients"><strong>Clients</strong><span>Paying every month</span></a>
+    <a class="stagecell" href="#/clients">
+      <span class="n num" class:zero={!activeClients.size}>{num(activeClients.size)}</span>
+      <span class="l">{money(mrr)}/mo recurring</span>
+    </a>
+  </div>
+</nav>
+<p class="legend"><i class="dot" aria-hidden="true"></i> Your move. {qs.open ? `${num(qs.open)} ${qs.open === 1 ? "quote is" : "quotes are"} out, worth ${usd(qs.openValue)}${qs.openMonthly ? ` plus ${usd(qs.openMonthly)}/mo` : ""}.` : "No quotes are out right now."} <a href="#/quotes">Quotes</a></p>
+
 <div class="top">
   <section class="card flush" aria-labelledby="todo-h">
     <div class="listhead">
-      <h2 id="todo-h">Needs attention</h2>
+      <h2 id="todo-h">Do next</h2>
       {#if waitingCount}<span class="tag num">{waitingCount}</span>{/if}
     </div>
     {#if todo.length}
@@ -116,17 +150,6 @@
     {/if}
   </section>
 </div>
-
-<nav class="flow" aria-label="Pipeline, from prospect to client">
-  {#each flow as f, i (f.href)}
-    <a class="stop" href={f.href}>
-      <span class="eyebrow">{f.label}</span>
-      <span class="fv num">{f.value}</span>
-      <span class="fh">{f.hint}</span>
-      {#if i < flow.length - 1}<span class="next" aria-hidden="true"><Icon name="right" size={14} /></span>{/if}
-    </a>
-  {/each}
-</nav>
 
 <div class="sechead">
   <h2>Performance</h2>
@@ -200,6 +223,37 @@
 </div>
 
 <style>
+  /* The whole path on one line: prospects, then leads, then clients. */
+  .journey { display: flex; align-items: stretch; gap: 8px; margin-bottom: 8px; }
+  .lane { flex: 4 1 0; min-width: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
+  .lane.end { flex: 1.4 1 0; }
+  .lanehead { display: flex; align-items: baseline; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--surface-2); text-decoration: none; font-size: var(--fs-sm); }
+  .lanehead strong { font-weight: 600; }
+  .lanehead span { color: var(--muted); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lanehead:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+  .lanehead:focus-visible, .stagecell:focus-visible { outline-offset: -2px; }
+  .lane ol { list-style: none; flex: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .lane li { display: flex; min-width: 0; }
+  .lane li + li { box-shadow: -1px 0 0 var(--line); }
+  .stagecell { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px 14px; text-decoration: none; transition: background 0.1s; }
+  .stagecell:hover { background: var(--surface-2); }
+  .n { font-size: var(--fs-2xl); font-weight: 650; letter-spacing: -0.03em; line-height: 1.15; }
+  .n.zero { color: var(--muted); font-weight: 500; }
+  .l { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-2); overflow: hidden; white-space: nowrap; }
+  .dot { flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--lime); }
+  .join { flex: none; display: grid; place-items: center; color: var(--muted); }
+  .legend { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 20px; font-size: var(--fs-sm); color: var(--muted); }
+  .legend a { color: var(--text-2); }
+  @media (max-width: 1100px) {
+    .journey { flex-direction: column; }
+    .lane, .lane.end { flex: none; }
+    .join { transform: rotate(90deg); height: 18px; }
+  }
+  @media (max-width: 520px) {
+    .lane ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .lane li:nth-child(odd) { box-shadow: none; }
+    .lane li:nth-child(n+3) { border-top: 1px solid var(--line); }
+  }
   .top { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
   .listhead { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
   .listhead h2 { font-size: var(--fs-md); font-weight: 600; }
@@ -219,17 +273,7 @@
   .more { font-size: var(--fs-sm); font-weight: 500; color: var(--text-2); text-decoration: none; }
   .more:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 
-  .flow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 16px 0 28px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
-  .stop { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; text-decoration: none; transition: background 0.1s; min-width: 0; }
   /* Hairlines between the stops, drawn as shadows so the strip keeps one plain border. */
-  .stop + .stop { box-shadow: -1px 0 0 var(--line); }
-  .stop:first-child { border-radius: var(--radius) 0 0 var(--radius); }
-  .stop:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
-  .stop:hover { background: var(--surface-2); }
-  .stop:focus-visible { outline-offset: -2px; }
-  .fv { font-size: var(--fs-2xl); font-weight: 650; letter-spacing: -0.03em; line-height: 1.15; }
-  .fh { font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .next { position: absolute; right: -11px; top: 50%; z-index: 1; display: grid; place-items: center; width: 22px; height: 22px; margin-top: -11px; border: 1px solid var(--line-2); border-radius: 50%; background: var(--surface); color: var(--muted); }
 
   .sechead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
   .sechead h2 { font-size: var(--fs-lg); letter-spacing: -0.015em; }
@@ -252,13 +296,6 @@
     .wide, .side { grid-column: span 2; }
   }
   @media (max-width: 720px) {
-    .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .stop:nth-child(odd) { box-shadow: none; }
-    .stop:nth-child(3) { box-shadow: 0 -1px 0 var(--line); }
-    .stop:nth-child(4) { box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line); }
-    .stop:first-child { border-radius: var(--radius) 0 0 0; }
-    .stop:last-child { border-radius: 0 0 var(--radius) 0; }
-    .next { display: none; }
     .sechead { flex-wrap: wrap; }
     .grid { gap: 12px; }
     .todo a { flex-wrap: wrap; gap: 4px 16px; }

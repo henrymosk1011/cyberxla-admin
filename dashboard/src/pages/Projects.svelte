@@ -4,14 +4,14 @@
   import db from "$db";
   import EmptyState from "../components/EmptyState.svelte";
   import Field from "../components/Field.svelte";
-  import Kpi from "../components/Kpi.svelte";
   import StatusPill from "../components/StatusPill.svelte";
   import Modal from "../components/Modal.svelte";
   import PageHeader from "../components/PageHeader.svelte";
   import SortTh from "../components/SortTh.svelte";
   import SortSelect from "../components/SortSelect.svelte";
+  import StageBar, { type StageTab } from "../components/StageBar.svelte";
   import { by, pressed, text, type Sort, type SortDir } from "../lib/sort.ts";
-  import { localDay, money, shortDate, STATUS_LABEL } from "../lib/format.ts";
+  import { localDay, shortDate, STATUS_LABEL } from "../lib/format.ts";
   import { totalsBy, valueLabel } from "../lib/lines.ts";
   import { clientLabel, leadLabel, ownerOptions, parseOwner } from "../lib/projects.ts";
   import { OPEN_PROJECT_STATUSES, PROJECT_STATUSES, type Client, type Lead, type Project, type ProjectService, type ProjectStatus, type ProposalRow } from "../lib/types.ts";
@@ -57,6 +57,12 @@
     return projects.filter((p) => [p.name, ownerOf(p)?.label ?? ""].some((v) => v.toLowerCase().includes(s)));
   });
   const counts = $derived(Object.fromEntries(PROJECT_STATUSES.map((st) => [st, searched.filter((p) => p.status === st).length])) as Record<ProjectStatus, number>);
+  // The status filter: All, Open, then each status. Cancelled sits quieter at the end.
+  const tabs = $derived<StageTab[]>([
+    { key: "all", label: "All", count: searched.length },
+    { key: "open", label: "Open", count: searched.filter(isOpen).length },
+    ...PROJECT_STATUSES.map((st) => ({ key: st, label: STATUS_LABEL[st] ?? st, count: counts[st], closed: st === "cancelled" })),
+  ]);
   // Column headings sort the list: soonest due first to start with.
   type ProjectSort = "name" | "status" | "quote" | "value" | "due";
   const COLUMNS: { key: ProjectSort; label: string; first: SortDir; right?: boolean; hide?: "sm" }[] = [
@@ -94,6 +100,14 @@
   const working = $derived(sum(projects.filter((p) => p.status === "in_progress")));
   const dueSoon = $derived(projects.filter((p) => isOpen(p) && p.due_on && p.due_on <= day(14)));
   const overdue = $derived(dueSoon.filter((p) => p.due_on! < today).length);
+  // The key numbers, in one line under the title. A part with nothing to say is left out.
+  const summary = $derived.by(() => {
+    const parts: string[] = [];
+    if (pipeline.n) parts.push(pipeline.once || pipeline.monthly ? `${valueLabel(pipeline)} in the pipeline` : `${pipeline.n} in the pipeline`);
+    if (working.n) parts.push(`${working.n} in progress${working.once || working.monthly ? ` worth ${valueLabel(working)}` : ""}`);
+    if (dueSoon.length) parts.push(`${dueSoon.length} due in 2 weeks${overdue ? `, ${overdue} overdue` : ""}`);
+    return parts.join(" · ");
+  });
 
   const open = (id: string) => (location.hash = `#/projects/${id}`);
 
@@ -123,25 +137,14 @@
   }
 </script>
 
-<PageHeader title="Projects">
-  <input class="input search" type="search" placeholder="Search projects" aria-label="Search projects by name, client or lead" bind:value={q} />
+<PageHeader title="Projects" sub={summary}>
   <button class="btn primary" onclick={() => (creating = true)}><Icon name="plus" size={14} /> New project</button>
 </PageHeader>
 
-<div class="kpis rise">
-  <section class="card hero"><Kpi hero label="Project pipeline" value={money(pipeline.once)} hint="one time{pipeline.monthly ? `, plus ${money(pipeline.monthly)}/mo` : ''} · {pipeline.n} potential and proposed" /></section>
-  <section class="card"><Kpi label="In progress" value={String(working.n)} hint={working.n ? valueLabel(working) : "Nothing underway"} /></section>
-  <section class="card"><Kpi label="Due in 2 weeks" value={String(dueSoon.length)} hint={overdue ? `${overdue} overdue` : "None overdue"} hintTone={overdue ? "bad" : undefined} /></section>
-</div>
-
-<div class="filters">
-  <div class="seg" role="group" aria-label="Status filter">
-    <button aria-pressed={filter === "open"} onclick={() => (filter = "open")}>Open <span class="c">{searched.filter(isOpen).length}</span></button>
-    {#each PROJECT_STATUSES as st (st)}
-      <button aria-pressed={filter === st} onclick={() => (filter = st)}>{STATUS_LABEL[st]} <span class="c">{counts[st]}</span></button>
-    {/each}
-    <button aria-pressed={filter === "all"} onclick={() => (filter = "all")}>All <span class="c">{searched.length}</span></button>
-  </div>
+<div class="toolbar">
+  <StageBar label="Status filter" {tabs} value={filter} onpick={(k) => (filter = k as typeof filter)} />
+  <span class="spacer"></span>
+  <input class="input search" type="search" placeholder="Search projects" aria-label="Search projects by name, client or lead" bind:value={q} />
   <!-- Phones hide the table's headings, so sorting lives here. -->
   <div class="phonesort"><SortSelect id="project-sort" columns={COLUMNS} {sort} onchange={(s) => (sort = s)} /></div>
 </div>
@@ -219,7 +222,6 @@
 
 <style>
   .late { color: var(--critical); }
-  .filters { display: flex; flex-direction: column; gap: 10px; }
   .phonesort { display: none; }
   .p-val { white-space: nowrap; }
   .qlink { font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -230,7 +232,7 @@
   .req { color: var(--lime); font-weight: 700; }
   .row { display: flex; justify-content: flex-end; gap: 8px; }
   @media (max-width: 640px) {
-    .phonesort { display: block; }
+    .phonesort { display: block; flex: 1 1 100%; }
     .grid2 { grid-template-columns: 1fr; }
   }
 </style>

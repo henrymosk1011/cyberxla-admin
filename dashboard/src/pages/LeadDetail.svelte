@@ -1,7 +1,7 @@
 <script lang="ts">
-  // One lead. The top says who it is, where it stands and the next step; the
-  // left column is the work (what they asked for, quotes, projects); the right
-  // column is the record (notes and history in one timeline, and the details).
+  // One lead, open in the leads workspace. It leads with the next step in plain
+  // words and its buttons, then what you need for it (what they asked for, the
+  // quotes), then the record (notes and history in one timeline, the details).
   import db from "$db";
   import Icon from "../components/Icon.svelte";
   import Confirm from "../components/Confirm.svelte";
@@ -9,9 +9,8 @@
   import ProjectsCard from "../components/ProjectsCard.svelte";
   import QuotesCard from "../components/QuotesCard.svelte";
   import QuoteEditor from "../components/QuoteEditor.svelte";
-  import PageHeader from "../components/PageHeader.svelte";
-  import RecordNav from "../components/RecordNav.svelte";
-  import StageTrack from "../components/StageTrack.svelte";
+  import PaneHead from "../components/PaneHead.svelte";
+  import Guide from "../components/Guide.svelte";
   import Timeline from "../components/Timeline.svelte";
   import LeadForm from "../components/LeadForm.svelte";
   import GradePill from "../components/GradePill.svelte";
@@ -20,19 +19,23 @@
   import { messageOf, toast } from "../lib/toast.svelte.ts";
   import { describeProject } from "../lib/activity.ts";
   import { dateTime, money, phone, shortDate } from "../lib/format.ts";
-  import { LEAD_LABEL, LEAD_STEPS, leadNext } from "../lib/pipeline.ts";
+  import { LEAD_LABEL, leadGuide, type GuideAction } from "../lib/pipeline.ts";
   import { leadsView } from "../lib/view.svelte.ts";
-  import type { AuditEntry, AuditRow, Client, Lead, LeadStatus, Note, Project, ProjectService, Prospect, ProposalRow, Quote } from "../lib/types.ts";
+  import { LEAD_STATUSES, type AuditEntry, type AuditRow, type Client, type Lead, type LeadStatus, type Note, type Project, type ProjectService, type Prospect, type ProposalRow, type Quote } from "../lib/types.ts";
 
-  let { id, version, onstatus, clientFor = null, onconverted, projects, projectLines, proposals = [], prospect = null, prospectAudit = null }: {
+  let { id, version, onstatus, clientFor = null, onchanged, back, projects, projectLines, proposals = [], prospect = null, prospectAudit = null, known = true }: {
     id: string; version: number; onstatus: (id: string, s: LeadStatus) => Promise<void>;
-    clientFor?: string | null; onconverted?: () => void;
+    clientFor?: string | null; onchanged?: () => void;
+    /** The way back to the list, shown on a narrow screen. */
+    back: { href: string; label: string };
     projects: Project[]; projectLines: ProjectService[];
     /** Outgoing quotes for this lead. */
     proposals?: ProposalRow[];
     /** The prospect this lead came from, if it started as one, and its newest audit. */
     prospect?: Prospect | null;
     prospectAudit?: AuditRow | null;
+    /** False when the lists don't have this lead (deleted, or a bad address). */
+    known?: boolean;
   } = $props();
 
   let lead = $state<Lead | null | undefined>(undefined);
@@ -46,13 +49,13 @@
   let editingQuote = $state<Record<string, boolean>>({});
   let openQuote = $state<Record<string, boolean>>({});
   let showArchived = $state(false);
+  let showProjects = $state(false);
   let confirm: Confirm;
 
   const activeQuotes = $derived(quotes.filter((q) => !q.archived_at));
   const archivedQuotes = $derived(quotes.filter((q) => q.archived_at));
-  const step = $derived(lead ? leadNext(lead, { clients: clientFor ? [{ id: clientFor, lead_id: id } as Client] : [], proposals }) : null);
+  const guide = $derived(lead ? leadGuide(lead, { clients: clientFor ? [{ id: clientFor, lead_id: id } as Client] : [], proposals }) : null);
   const SOURCE: Record<Lead["source"], string> = { quote_builder: "Website quote builder", contact: "Website contact form", manual: "Added by hand" };
-  const STEPS = LEAD_STEPS.map((key) => ({ key, label: LEAD_LABEL[key] }));
 
   async function load() {
     try {
@@ -98,7 +101,7 @@
     converting = true;
     try {
       const cid = await db.convertLead(id);
-      onconverted?.();
+      onchanged?.();
       location.hash = `#/clients/${cid}`;
     } catch (e) {
       toast.error(messageOf(e, "Couldn't convert this lead."));
@@ -109,9 +112,9 @@
   async function toggleArchiveLead() {
     if (!lead) return;
     const archiving = !lead.archived_at;
-    if (archiving && !(await confirm.ask({ title: "Archive this lead?", body: "It leaves your pipeline and stats, but nothing is deleted. You can restore it from the Archived group at the bottom of the leads list.", action: "Archive" }))) return;
+    if (archiving && !(await confirm.ask({ title: "Archive this lead?", body: "It leaves your pipeline and stats, but nothing is deleted. You can restore it from the Archived stage.", action: "Archive" }))) return;
     await run(() => db.archiveLead(id, archiving), "Couldn't update the lead.");
-    onconverted?.();
+    onchanged?.();
   }
   async function deleteLead() {
     if (!lead) return;
@@ -121,21 +124,25 @@
     try {
       await db.deleteLead(id);
       toast.success(`${name} was deleted.`);
-      location.hash = "#/leads";
+      onchanged?.();
+      location.hash = back.href;
     } catch (e) {
       toast.error(messageOf(e, "Couldn't delete the lead."));
     }
   }
-  function next() {
-    if (!step || step.act === "link") return;
-    if (step.act === "contacted" || step.act === "reopen") setStatus("contacted");
-    else if (step.act === "convert") convert();
-    else if (step.act === "restore") toggleArchiveLead();
+  function act(a: GuideAction) {
+    if (a.act === "contacted" || a.act === "reopen") setStatus("contacted");
+    else if (a.act === "won") setStatus("won");
+    else if (a.act === "lost") setStatus("lost");
+    else if (a.act === "convert") convert();
+    else if (a.act === "restore") toggleArchiveLead();
   }
   const more = $derived.by((): MenuItem[] => {
     if (!lead) return [];
     const items: MenuItem[] = [{ label: "Edit details", onselect: () => (editing = true) }];
-    if (!clientFor && step?.act !== "convert") items.push({ label: "Convert to client", onselect: convert });
+    if (!clientFor && lead.status !== "won") items.push({ label: "Create quote", onselect: () => (location.hash = `#/quotes?new=lead:${id}`) });
+    if (!clientFor && !projects.length) items.push({ label: "Add a project", onselect: () => (showProjects = true) });
+    if (!clientFor && lead.status !== "won") items.push({ label: "Convert to client", onselect: convert });
     items.push({ label: lead.archived_at ? "Restore lead" : "Archive lead", onselect: toggleArchiveLead }, { label: "Delete lead", danger: true, onselect: deleteLead });
     return items;
   });
@@ -211,98 +218,78 @@
   const tel = (p: string) => "tel:" + p.replace(/[^0-9+]/g, "");
 </script>
 
-<RecordNav back={{ href: "#/leads", label: "Leads" }} view={leadsView} {id} base="#/leads/" noun="lead" />
-
 {#if lead === undefined}
-  <LoadState error={loadError} what="this lead" onretry={() => { loadError = ""; load(); }} />
-{:else if lead === null}
-  <p class="empty">This lead doesn't exist or was deleted.</p>
+  <div class="pane"><LoadState error={loadError} what="this lead" onretry={() => { loadError = ""; load(); }} /></div>
+{:else if lead === null || !known}
+  <div class="pane"><a class="back" href={back.href}><Icon name="arrow-left" size={14} /> {back.label}</a><p class="empty">This lead doesn't exist or was deleted.</p></div>
 {:else}
   {@const l = lead}
-  <PageHeader title={l.company || l.name}>
-    {#snippet meta()}
+  <div class="pane">
+    <PaneHead title={l.company || l.name} {back} view={leadsView} {id} base="#/leads/" noun="lead" items={more}>
       <p class="contact">
         {#if l.company}<span>{l.name}</span>{/if}
         <a href="mailto:{l.email}">{l.email}</a>
         {#if l.phone}<a href={tel(l.phone)}>{phone(l.phone)}</a>{/if}
       </p>
-    {/snippet}
-    <div class="headvalue">
-      <span class="big num">{money(l.value_monthly)}<small>/mo</small></span>
-      {#if l.value_one_time}<span class="muted num">{money(l.value_one_time)} one time</span>{/if}
-      <div class="headacts">
-        {#if step?.act === "link"}<a class="btn primary" href={step.href}>{step.label} <Icon name="arrow-right" size={14} /></a>
-        {:else if step}<button class="btn primary" disabled={converting} onclick={next}>{converting ? "Converting…" : step.label}</button>{/if}
-        <Menu label="More actions for this lead" items={more} />
+      {#snippet value()}
+        <span class="big num">{money(l.value_monthly)}<small>/mo</small></span>
+        {#if l.value_one_time}<span class="once muted num">{money(l.value_one_time)} one time</span>{/if}
+      {/snippet}
+    </PaneHead>
+
+    {#if guide}
+      <Guide {guide} onact={act} busy={converting}>
+        <label for="lead-stage">Stage</label>
+        <select id="lead-stage" class="standsel" value={l.status} disabled={!!l.archived_at} onchange={(e) => setStatus(e.currentTarget.value as LeadStatus)}>
+          {#each LEAD_STATUSES as st (st)}<option value={st}>{LEAD_LABEL[st]}</option>{/each}
+        </select>
+      </Guide>
+    {/if}
+
+    <div class="pane-cols">
+      <div class="pane-main">
+        {#each activeQuotes as q, i (q.id)}
+          {@render request(q, i === 0)}
+        {:else}
+          <section class="card none">
+            <h2>No request from the website</h2>
+            <p class="muted">{archivedQuotes.length ? "Every request from this lead is archived." : SOURCE[l.source] === SOURCE.manual ? "This lead was added by hand. Create a quote to put numbers on it." : "This lead hasn't built a quote on the website yet."}</p>
+          </section>
+        {/each}
+        {#if archivedQuotes.length}
+          <button class="btn ghost sm toggle" aria-expanded={showArchived} onclick={() => (showArchived = !showArchived)}>
+            {showArchived ? "Hide" : "Show"} archived requests ({archivedQuotes.length})
+          </button>
+          {#if showArchived}
+            {#each archivedQuotes as q (q.id)}{@render request(q, false)}{/each}
+          {/if}
+        {/if}
+
+        {#if proposals.length}<QuotesCard {proposals} owner="lead:{id}" noun="lead" />{/if}
+        {#if projects.length || showProjects}<ProjectsCard {projects} lines={projectLines} owner={{ lead_id: id, client_id: null }} noun="lead" />{/if}
+      </div>
+
+      <div class="pane-side">
+        <Timeline {notes} {activity} {describe} onadd={addNote} ondelete={deleteNote} ontoggle={toggleHidden} bind:draft placeholder="Call notes, next steps" />
+
+        <section class="card">
+          <div class="card-head"><h2>Details</h2><button class="btn ghost sm" onclick={() => (editing = true)}><Icon name="edit" size={14} /> Edit</button></div>
+          <dl class="factlist">
+            <div><dt>Contact</dt><dd>{l.name}</dd></div>
+            <div><dt>Company</dt><dd class:unset={!l.company}>{l.company || "Not set"}</dd></div>
+            <div><dt>Email</dt><dd><a href="mailto:{l.email}">{l.email}</a></dd></div>
+            <div><dt>Phone</dt><dd class:unset={!l.phone}>{#if l.phone}<a href={tel(l.phone)}>{phone(l.phone)}</a>{:else}Not set{/if}</dd></div>
+            <div><dt>Came from</dt><dd>{prospect ? "Prospecting" : SOURCE[l.source]}</dd></div>
+            <div><dt>Added</dt><dd>{shortDate(l.created_at)}</dd></div>
+            {#if l.archived_at}<div><dt>Archived</dt><dd>{shortDate(l.archived_at)}</dd></div>{/if}
+            {#if prospect}
+              <div><dt>Prospect</dt><dd class="withpill"><a href="#/prospects/{prospect.id}">{prospect.business_name}</a>{#if prospectAudit?.scan_status === "done"}<GradePill grade={prospectAudit.grade} score={prospectAudit.score} size="sm" />{/if}</dd></div>
+            {/if}
+            {#if clientFor}<div><dt>Client</dt><dd><a href="#/clients/{clientFor}">Open the client's page</a></dd></div>{/if}
+          </dl>
+        </section>
       </div>
     </div>
-  </PageHeader>
-
-  {#if l.archived_at}
-    <p class="callout">This lead was archived on {shortDate(l.archived_at)}. It's out of your pipeline and stats until you restore it.</p>
-  {/if}
-
-  <section class="card stage">
-    <StageTrack label="Stage" steps={STEPS} value={l.status} onpick={setStatus} />
-    <div class="stageside">
-      {#if l.status === "lost"}
-        <span class="tag">Lost</span>
-      {:else if l.status !== "won"}
-        <button class="btn ghost sm" onclick={() => setStatus("lost")}>Mark lost</button>
-      {/if}
-    </div>
-  </section>
-
-  <div class="cols">
-    <div class="main">
-      {#each activeQuotes as q, i (q.id)}
-        {@render request(q, i === 0)}
-      {:else}
-        <section class="card none">
-          <h2>No request from the website</h2>
-          <p class="muted">{archivedQuotes.length ? "Every request from this lead is archived." : SOURCE[l.source] === SOURCE.manual ? "This lead was added by hand. Create a quote to put numbers on it." : "This lead hasn't built a quote on the website yet."}</p>
-        </section>
-      {/each}
-      {#if archivedQuotes.length}
-        <button class="btn ghost sm toggle" aria-expanded={showArchived} onclick={() => (showArchived = !showArchived)}>
-          {showArchived ? "Hide" : "Show"} archived requests ({archivedQuotes.length})
-        </button>
-        {#if showArchived}
-          {#each archivedQuotes as q (q.id)}{@render request(q, false)}{/each}
-        {/if}
-      {/if}
-
-      {#if clientFor && !proposals.length}
-        <section class="card moved"><h2>Quotes</h2><p class="muted">This lead is a client now, so its quotes are on the <a href="#/clients/{clientFor}">client's page</a>.</p></section>
-      {:else}
-        <QuotesCard {proposals} owner="lead:{id}" noun="lead" />
-      {/if}
-      {#if clientFor && !projects.length}
-        <section class="card moved"><h2>Projects</h2><p class="muted">This lead is a client now, so its projects are on the <a href="#/clients/{clientFor}">client's page</a>.</p></section>
-      {:else}
-        <ProjectsCard {projects} lines={projectLines} owner={{ lead_id: id, client_id: null }} noun="lead" />
-      {/if}
-    </div>
-
-    <aside class="side">
-      <Timeline {notes} {activity} {describe} onadd={addNote} ondelete={deleteNote} ontoggle={toggleHidden} bind:draft placeholder="Call notes, next steps" />
-
-      <section class="card">
-        <div class="card-head"><h2>Details</h2><button class="btn ghost sm" onclick={() => (editing = true)}><Icon name="edit" size={14} /> Edit</button></div>
-        <dl class="factlist">
-          <div><dt>Contact</dt><dd>{l.name}</dd></div>
-          <div><dt>Company</dt><dd class:unset={!l.company}>{l.company || "Not set"}</dd></div>
-          <div><dt>Email</dt><dd><a href="mailto:{l.email}">{l.email}</a></dd></div>
-          <div><dt>Phone</dt><dd class:unset={!l.phone}>{#if l.phone}<a href={tel(l.phone)}>{phone(l.phone)}</a>{:else}Not set{/if}</dd></div>
-          <div><dt>Came from</dt><dd>{prospect ? "Prospecting" : SOURCE[l.source]}</dd></div>
-          <div><dt>Added</dt><dd>{shortDate(l.created_at)}</dd></div>
-          {#if prospect}
-            <div><dt>Prospect</dt><dd class="withpill"><a href="#/prospects/{prospect.id}">{prospect.business_name}</a>{#if prospectAudit?.scan_status === "done"}<GradePill grade={prospectAudit.grade} score={prospectAudit.score} size="sm" />{/if}</dd></div>
-          {/if}
-          {#if clientFor}<div><dt>Client</dt><dd><a href="#/clients/{clientFor}">Open the client's page</a></dd></div>{/if}
-        </dl>
-      </section>
-    </aside>
   </div>
 {/if}
 
@@ -349,14 +336,15 @@
   </section>
 {/snippet}
 
-<LeadForm open={editing} lead={lead ?? null} onclose={() => (editing = false)} onsaved={() => { editing = false; load(); onconverted?.(); }} />
+<LeadForm open={editing} lead={lead ?? null} onclose={() => (editing = false)} onsaved={() => { editing = false; load(); onchanged?.(); }} />
 <Confirm bind:this={confirm} />
 
 <style>
-  .stage { display: flex; align-items: center; gap: 16px; padding: 14px 16px 10px; margin-bottom: 16px; }
-  .stage :global(.track) { flex: 1; min-width: 0; }
-  .stageside { flex: none; min-width: 84px; display: flex; justify-content: flex-end; }
-  .stageside:empty { display: none; }
+  .big { display: block; font-size: var(--fs-xl); font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
+  .big small { font-size: var(--fs-sm); color: var(--muted); font-weight: 500; letter-spacing: 0; margin-left: 2px; }
+  .once { font-size: var(--fs-xs); }
+  .standsel { height: var(--control-sm); padding: 0 26px 0 9px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); background-color: var(--surface-2); background-position: right 8px center; font-size: var(--fs-sm); font-weight: 550; color: var(--text); }
+  .standsel:hover:not(:disabled) { border-color: rgba(255, 255, 255, 0.24); }
   .request .card-head { flex-wrap: wrap; align-items: flex-start; }
   .request .card-head > div:first-child { flex: 1 1 220px; min-width: 0; }
   .request h2 .tag { margin-left: 8px; }
@@ -369,13 +357,9 @@
   .qdot { margin-right: 7px; }
   .small { font-size: var(--fs-xs); }
   blockquote { margin-bottom: 14px; padding: 12px 14px; border: 1px solid var(--line-2); background: var(--surface-2); border-radius: var(--radius-md); color: var(--text); font-size: var(--fs-md); white-space: pre-wrap; overflow-wrap: anywhere; }
-  .none h2, .moved h2 { font-size: var(--fs-md); margin-bottom: 4px; }
-  .none p, .moved p { font-size: var(--fs-md); }
-  .moved a { color: var(--text); }
+  .none h2 { font-size: var(--fs-md); margin-bottom: 4px; }
+  .none p { font-size: var(--fs-md); }
   .toggle { align-self: flex-start; }
   .withpill { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  @media (max-width: 640px) {
-    .stage { flex-direction: column; align-items: stretch; gap: 8px; }
-    .stageside { justify-content: flex-start; }
-  }
+  @media (pointer: coarse) { .standsel { height: 36px; } }
 </style>

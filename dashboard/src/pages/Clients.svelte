@@ -4,12 +4,12 @@
   import db from "$db";
   import EmptyState from "../components/EmptyState.svelte";
   import Field from "../components/Field.svelte";
-  import Kpi from "../components/Kpi.svelte";
   import StatusPill from "../components/StatusPill.svelte";
   import Modal from "../components/Modal.svelte";
   import PageHeader from "../components/PageHeader.svelte";
   import SortTh from "../components/SortTh.svelte";
   import SortSelect from "../components/SortSelect.svelte";
+  import StageBar, { type StageTab } from "../components/StageBar.svelte";
   import { by, pressed, text, type Sort, type SortDir } from "../lib/sort.ts";
   import { localDay, money, shortDate, STATUS_LABEL } from "../lib/format.ts";
   import { EMAIL } from "../lib/reports.ts";
@@ -53,6 +53,11 @@
     return clients.filter((c) => [c.company, c.contact_name, c.email, c.phone].some((v) => (v ?? "").toLowerCase().includes(s)));
   });
   const counts = $derived(Object.fromEntries(CLIENT_STATUSES.map((st) => [st, searched.filter((c) => c.status === st).length])) as Record<ClientStatus, number>);
+  // The status filter: All, then each status. Former clients sit quieter at the end.
+  const tabs = $derived<StageTab[]>([
+    { key: "all", label: "All", count: searched.length },
+    ...CLIENT_STATUSES.map((st) => ({ key: st, label: STATUS_LABEL[st] ?? st, count: counts[st], closed: st === "former" })),
+  ]);
   // Column headings sort the list: the biggest monthly total first to start with.
   type ClientSort = "name" | "status" | "monthly" | "services" | "since";
   const COLUMNS: { key: ClientSort; label: string; first: SortDir; right?: boolean; hide?: "sm" }[] = [
@@ -79,6 +84,18 @@
   });
   const active = $derived(clients.filter((c) => c.status === "active"));
   const mrr = $derived(active.reduce((sum, c) => sum + (totals.get(c.id)?.monthly ?? 0), 0));
+  // The key numbers, in one line under the title. A part with nothing to say is left out.
+  const summary = $derived.by(() => {
+    if (!clients.length) return "";
+    if (!active.length) return "No active clients";
+    const parts = [`${active.length} active`];
+    if (mrr) {
+      parts.push(`${money(mrr)}/mo recurring`);
+      if (active.length > 1) parts.push(`${money(mrr / active.length)}/mo average`);
+      parts.push(`${money(mrr * 12)}/yr`);
+    }
+    return parts.join(" · ");
+  });
 
   const label = (c: Client) => c.company || c.contact_name || "Unnamed client";
   const open = (id: string) => (location.hash = `#/clients/${id}`);
@@ -114,24 +131,14 @@
   }
 </script>
 
-<PageHeader title="Clients">
-  <input class="input search" type="search" placeholder="Search clients" aria-label="Search clients by company, contact, email or phone" bind:value={q} />
+<PageHeader title="Clients" sub={summary}>
   <button class="btn primary" onclick={() => (creating = true)}><Icon name="plus" size={14} /> New client</button>
 </PageHeader>
 
-<div class="kpis rise">
-  <section class="card hero"><Kpi hero label="Monthly recurring revenue" value="{money(mrr)}/mo" hint="from {active.length} active {active.length === 1 ? 'client' : 'clients'}" /></section>
-  <section class="card"><Kpi label="Average per client" value={active.length ? `${money(mrr / active.length)}/mo` : "None yet"} /></section>
-  <section class="card"><Kpi label="Per year" value="{money(mrr * 12)}/yr" /></section>
-</div>
-
-<div class="filters">
-  <div class="seg" role="group" aria-label="Status filter">
-    {#each CLIENT_STATUSES as st (st)}
-      <button aria-pressed={filter === st} onclick={() => (filter = st)}>{STATUS_LABEL[st]} <span class="c">{counts[st]}</span></button>
-    {/each}
-    <button aria-pressed={filter === "all"} onclick={() => (filter = "all")}>All <span class="c">{searched.length}</span></button>
-  </div>
+<div class="toolbar">
+  <StageBar label="Status filter" {tabs} value={filter} onpick={(k) => (filter = k as typeof filter)} />
+  <span class="spacer"></span>
+  <input class="input search" type="search" placeholder="Search clients" aria-label="Search clients by company, contact, email or phone" bind:value={q} />
   <!-- Phones hide the table's headings, so sorting lives here. -->
   <div class="phonesort"><SortSelect id="client-sort" columns={COLUMNS} {sort} onchange={(s) => (sort = s)} /></div>
 </div>
@@ -196,7 +203,6 @@
 </Modal>
 
 <style>
-  .filters { display: flex; flex-direction: column; gap: 10px; }
   .phonesort { display: none; }
   .form { display: flex; flex-direction: column; gap: 14px; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -204,7 +210,7 @@
   .hint { font-size: var(--fs-sm); }
   .row { display: flex; justify-content: flex-end; gap: 8px; }
   @media (max-width: 640px) {
-    .phonesort { display: block; }
+    .phonesort { display: block; flex: 1 1 100%; }
     .grid2 { grid-template-columns: 1fr; }
   }
 </style>

@@ -6,6 +6,7 @@
   import Modal from "../components/Modal.svelte";
   import Menu from "../components/Menu.svelte";
   import PageHeader from "../components/PageHeader.svelte";
+  import SettingsNav from "../components/SettingsNav.svelte";
   import Confirm from "../components/Confirm.svelte";
   import { flip } from "svelte/animate";
   import { ms } from "../lib/motion.ts";
@@ -379,11 +380,12 @@
   const money = (n: number) => "$" + (Number.isInteger(n) ? n.toLocaleString("en-US") : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 </script>
 
-<PageHeader title="Services" sub={`${counts.live} live on your website${counts.total > counts.live ? ` · ${counts.total - counts.live} hidden` : ""}. Changes show on the quote builder right away.`}>
+<PageHeader title="Settings" sub={`Services and prices. ${counts.live} live on your website${counts.total > counts.live ? ` · ${counts.total - counts.live} hidden` : ""}. Changes show on the quote builder right away.`}>
   <input class="input search" type="search" placeholder="Search services" aria-label="Search services" bind:value={q} />
   <button class="btn" onclick={newCategory}><Icon name="plus" size={14} /> Category</button>
   <button class="btn primary" onclick={() => newService()}><Icon name="plus" size={14} /> Service</button>
 </PageHeader>
+<SettingsNav current="services" />
 
 <svelte:window onpointermove={onMove} onpointerup={endDrag} onpointercancel={endDrag} />
 
