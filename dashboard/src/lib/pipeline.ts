@@ -1,45 +1,45 @@
-// The pipeline in one place: the order a prospect and a lead move through,
-// what each step is called on screen, the one next step a record is waiting
-// on, and the list of things that need you today (the Home page).
+// The pipeline in one place: the stages a prospect and a lead move through,
+// what each is called on screen, the next step a record is waiting on in
+// plain words, and the list of things that need you today (the Home page).
 import { quoteNo, statusLabel } from "./quotes.ts";
 import type { AuditRow, Client, Lead, LeadStatus, Prospect, ProspectStatus, ProposalRow } from "./types.ts";
 
-/** A group in a pipeline list. Finished groups start folded. */
-export type Group<K extends string> = { key: K; label: string; hint: string; folded: boolean };
+/** A stage in a pipeline. Closed stages (Lost, Archived) are ways out, shown quieter at the end. */
+export type Stage<K extends string> = { key: K; label: string; hint: string; empty: string; closed?: boolean };
 
-export const LEAD_GROUPS: Group<LeadStatus | "archived">[] = [
-  { key: "new", label: "New", hint: "Reach out", folded: false },
-  { key: "contacted", label: "Contacted", hint: "Send a quote", folded: false },
-  { key: "proposal", label: "Quote sent", hint: "Waiting on them", folded: false },
-  { key: "won", label: "Won", hint: "", folded: true },
-  { key: "lost", label: "Lost", hint: "", folded: true },
-  { key: "archived", label: "Archived", hint: "", folded: true },
+export type LeadStage = LeadStatus | "archived";
+/** The stages of a lead, in the order it moves through them. */
+export const LEAD_STAGES: Stage<LeadStage>[] = [
+  { key: "new", label: "New", hint: "Reach out to each one, then mark them contacted.", empty: "No new leads. Quote requests from the website land here on their own." },
+  { key: "contacted", label: "Contacted", hint: "You have talked. Send each one a quote.", empty: "Nobody is waiting on a quote." },
+  { key: "proposal", label: "Quote sent", hint: "Waiting on their answer. Accepting a quote moves them to Won.", empty: "No quotes are out with leads right now." },
+  { key: "won", label: "Won", hint: "They said yes. Make each one a client.", empty: "No won leads yet." },
+  { key: "lost", label: "Lost", hint: "Reopen one if they come back.", empty: "No lost leads.", closed: true },
+  { key: "archived", label: "Archived", hint: "Out of your pipeline and stats. Nothing is deleted.", empty: "Nothing is archived.", closed: true },
 ];
+export const leadStage = (l: Lead): LeadStage => (l.archived_at ? "archived" : l.status);
 
 /** A lead's stage in words. "Proposal" in the database is a quote that went out. */
 export const LEAD_LABEL: Record<LeadStatus, string> = { new: "New", contacted: "Contacted", proposal: "Quote sent", won: "Won", lost: "Lost" };
 
-export const PROSPECT_GROUPS: Group<ProspectStatus | "archived">[] = [
-  { key: "responded", label: "Replied", hint: "Turn into a lead", folded: false },
-  { key: "audited", label: "Ready to send", hint: "Review the audit and send it", folded: false },
-  { key: "new", label: "To scan", hint: "Run the free external audit", folded: false },
-  { key: "auditing", label: "Scanning", hint: "Grades fill in as each finishes", folded: false },
-  { key: "contacted", label: "Awaiting reply", hint: "Audit sent", folded: false },
-  { key: "converted", label: "Converted to leads", hint: "", folded: true },
-  { key: "declined", label: "Not interested", hint: "", folded: true },
-  { key: "archived", label: "Archived", hint: "", folded: true },
+export type ProspectStage = "new" | "audited" | "contacted" | "responded" | "converted" | "declined" | "archived";
+/** The steps of a prospect, in order. A scan in progress still counts as To scan. */
+export const PROSPECT_STAGES: Stage<ProspectStage>[] = [
+  { key: "new", label: "To scan", hint: "Scan each website. It reads only what is public and takes about a minute.", empty: "Nothing to scan. Add a business or scan a website to start." },
+  { key: "audited", label: "Ready to send", hint: "The audit is done. Review it and send them the report.", empty: "No audits are waiting to be sent." },
+  { key: "contacted", label: "Awaiting reply", hint: "The report went out. Mark each one when they answer.", empty: "No reports are out right now." },
+  { key: "responded", label: "Replied", hint: "They answered. Make each one a lead.", empty: "No replies waiting on you." },
+  { key: "converted", label: "Became leads", hint: "These continue on the Leads page.", empty: "No prospect has become a lead yet." },
+  { key: "declined", label: "Not interested", hint: "Reopen one if they change their mind.", empty: "Nobody has said no.", closed: true },
+  { key: "archived", label: "Archived", hint: "Off your list. Nothing is deleted.", empty: "Nothing is archived.", closed: true },
 ];
+export const prospectStage = (p: Prospect): ProspectStage => (p.archived_at ? "archived" : p.status === "auditing" ? "new" : p.status);
 
 /** A prospect's step in words: what it is waiting on, not a database word. */
 export const PROSPECT_LABEL: Record<ProspectStatus, string> = {
   new: "To scan", auditing: "Scanning", audited: "Ready to send", contacted: "Awaiting reply",
-  responded: "Replied", converted: "Converted", declined: "Not interested",
+  responded: "Replied", converted: "Became a lead", declined: "Not interested",
 };
-
-/** The stages a lead walks through, in order (Lost is a way out, not a step). */
-export const LEAD_STEPS: readonly LeadStatus[] = ["new", "contacted", "proposal", "won"];
-/** The steps a prospect walks through, in order. */
-export const PROSPECT_STEPS: readonly ProspectStatus[] = ["new", "auditing", "audited", "contacted", "responded", "converted"];
 
 const OPEN_QUOTE = ["sent", "viewed", "changes_requested", "scheduled"];
 
@@ -49,23 +49,35 @@ export function leadQuote(leadId: string, proposals: ProposalRow[]): ProposalRow
   return mine.find((p) => OPEN_QUOTE.includes(p.status)) ?? mine.find((p) => p.status === "draft") ?? mine[0] ?? null;
 }
 
-export type LeadStep =
-  | { act: "contacted" | "convert" | "reopen" | "restore"; label: string }
-  | { act: "link"; label: string; href: string };
+/** One button on a record's next step. With an href it is a link; otherwise the page runs act. */
+export type GuideAction = { act: string; label: string; href?: string; kind?: "primary" | "quiet" };
+/** What a record is waiting on, in plain words, and the buttons that move it on. */
+export type Guide = { title: string; say: string; actions: GuideAction[]; working?: boolean };
 
-/** The one next step for a lead. */
-export function leadNext(l: Lead, ctx: { clients: Client[]; proposals: ProposalRow[] }): LeadStep {
-  if (l.archived_at) return { act: "restore", label: "Restore" };
-  if (l.status === "lost") return { act: "reopen", label: "Reopen" };
+const first = (name: string) => name.trim().split(/\s+/)[0] || "them";
+const telHref = (p: string) => "tel:" + p.replace(/[^0-9+]/g, "");
+
+/** The next step for a lead. */
+export function leadGuide(l: Lead, ctx: { clients: Client[]; proposals: ProposalRow[] }): Guide {
+  if (l.archived_at) return { title: "This lead is archived", say: "It is out of your pipeline and stats. Nothing was deleted.", actions: [{ act: "restore", label: "Restore", kind: "primary" }] };
+  if (l.status === "lost") return { title: "Marked lost", say: "Reopen it if they come back.", actions: [{ act: "reopen", label: "Reopen", kind: "primary" }] };
   if (l.status === "won") {
     const c = ctx.clients.find((x) => x.lead_id === l.id);
-    return c ? { act: "link", label: "View client", href: `#/clients/${c.id}` } : { act: "convert", label: "Convert to client" };
+    return c
+      ? { title: "Won. They are a client now", say: "Their services, projects and reports are on the client's page.", actions: [{ act: "link", label: "Open client", href: `#/clients/${c.id}`, kind: "primary" }] }
+      : { title: "Won. Make them a client", say: "Creates the client with their contact details and the services from their request. You can change anything after.", actions: [{ act: "convert", label: "Convert to client", kind: "primary" }] };
   }
   const q = leadQuote(l.id, ctx.proposals);
-  if (q && q.status === "draft") return { act: "link", label: `Finish ${quoteNo(q)}`, href: `#/quotes/${q.id}` };
-  if (q && OPEN_QUOTE.includes(q.status)) return { act: "link", label: `${quoteNo(q)} · ${statusLabel(q)}`, href: `#/quotes/${q.id}` };
-  if (l.status === "new") return { act: "contacted", label: "Mark contacted" };
-  return { act: "link", label: "Create quote", href: `#/quotes?new=lead:${l.id}` };
+  const lost: GuideAction = { act: "lost", label: "Mark lost", kind: "quiet" };
+  if (q?.status === "draft") return { title: `Finish quote ${quoteNo(q)}`, say: "The draft is saved. Finish it and send it. Sending moves this lead to Quote sent.", actions: [{ act: "link", label: "Finish quote", href: `#/quotes/${q.id}`, kind: "primary" }, lost] };
+  if (q?.status === "changes_requested") return { title: `They asked for changes to ${quoteNo(q)}`, say: "Read what they asked for, revise the quote, and send it again.", actions: [{ act: "link", label: "Revise quote", href: `#/quotes/${q.id}`, kind: "primary" }, lost] };
+  if (q && OPEN_QUOTE.includes(q.status)) return { title: `Waiting on their answer to ${quoteNo(q)}`, say: `${statusLabel(q)}. When they accept it online this lead moves to Won on its own.`, actions: [{ act: "link", label: "Open quote", href: `#/quotes/${q.id}`, kind: "primary" }, { act: "won", label: "Mark won" }, lost] };
+  if (l.status === "new") {
+    const actions: GuideAction[] = [{ act: "contacted", label: "Mark contacted", kind: "primary" }, { act: "link", label: "Email", href: `mailto:${l.email}` }];
+    if (l.phone) actions.push({ act: "link", label: "Call", href: telHref(l.phone) });
+    return { title: `Reach out to ${first(l.name)}`, say: "Email or call them, then mark them contacted so you know who is left.", actions };
+  }
+  return { title: "Send them a quote", say: "Build it from what they asked for. Sending it moves this lead to Quote sent.", actions: [{ act: "link", label: "Create quote", href: `#/quotes?new=lead:${l.id}`, kind: "primary" }, lost] };
 }
 
 /** The newest audit of each prospect, and how many it has. */
@@ -78,23 +90,21 @@ export function latestAudits(audits: AuditRow[]): { latest: Map<string, AuditRow
   return { latest, count };
 }
 
-export type ProspectStep =
-  | { act: "scan" | "replied" | "convert" | "reopen" | "restore"; label: string }
-  | { act: "link"; label: string; href: string }
-  | { act: "wait"; label: string };
-
-/** The one next step for a prospect. */
-export function prospectNext(p: Prospect, audit: AuditRow | undefined): ProspectStep {
-  const page = `#/prospects/${p.id}`;
-  if (p.archived_at) return { act: "restore", label: "Restore" };
-  if (p.status === "converted") return p.lead_id ? { act: "link", label: "View lead", href: `#/leads/${p.lead_id}` } : { act: "link", label: "Open", href: page };
-  if (p.status === "declined") return { act: "reopen", label: "Reopen" };
-  if (p.status === "responded") return p.email ? { act: "convert", label: "Convert to lead" } : { act: "link", label: "Add email to convert", href: page };
-  if (p.status === "contacted") return { act: "replied", label: "Mark replied" };
-  if (audit && (audit.scan_status === "queued" || audit.scan_status === "running")) return { act: "wait", label: "Scanning" };
-  if (p.status === "audited" && audit?.scan_status === "done") return { act: "link", label: "Review and send", href: page };
-  if (!p.website) return { act: "link", label: "Add website", href: page };
-  return { act: "scan", label: audit?.scan_status === "failed" ? "Scan again" : "Scan" };
+/** The next step for a prospect. live says whether Send goes to the business or only to you. */
+export function prospectGuide(p: Prospect, audit: AuditRow | undefined, live = false): Guide {
+  const no: GuideAction = { act: "declined", label: "Not interested", kind: "quiet" };
+  if (p.archived_at) return { title: "This prospect is archived", say: "It is off your list. Nothing was deleted.", actions: [{ act: "restore", label: "Restore", kind: "primary" }] };
+  if (p.status === "declined") return { title: "Not interested", say: "Reopen it if they change their mind.", actions: [{ act: "reopen", label: "Reopen", kind: "primary" }] };
+  if (p.status === "converted") return { title: "This prospect became a lead", say: "The conversation continues on the lead's page.", actions: p.lead_id ? [{ act: "link", label: "Open lead", href: `#/leads/${p.lead_id}`, kind: "primary" }] : [] };
+  if (p.status === "responded") return p.email
+    ? { title: "They replied. Make them a lead", say: "Creates a lead with their contact details, so you can send a quote.", actions: [{ act: "convert", label: "Convert to lead", kind: "primary" }, no] }
+    : { title: "Add their email to make them a lead", say: "They replied, but a lead needs an email address.", actions: [{ act: "edit", label: "Add email", kind: "primary" }, no] };
+  if (p.status === "contacted") return { title: "Waiting for a reply", say: "The report went out. Mark it here when they answer.", actions: [{ act: "replied", label: "Mark replied", kind: "primary" }, no] };
+  if (audit && (audit.scan_status === "queued" || audit.scan_status === "running")) return { title: `Scanning ${p.domain ?? "the website"}`, say: "This takes about a minute. The grade shows here when it finishes.", actions: [{ act: "cancel", label: "Cancel scan" }], working: true };
+  if (p.status === "audited" && audit?.scan_status === "done") return { title: "Review and send the report", say: live ? "Check the findings and the email below, then send it to the business." : "Check the findings and the email below. Preview mode is on, so Send goes to you only.", actions: [{ act: "send", label: live ? "Send report" : "Send preview", kind: "primary" }, no] };
+  if (audit?.scan_status === "failed") return { title: "The scan failed", say: audit.scan_error ?? "The scan didn't finish.", actions: [{ act: "scan", label: "Try again", kind: "primary" }, no] };
+  if (!p.website) return { title: "Add their website", say: "The website is what gets scanned.", actions: [{ act: "edit", label: "Add website", kind: "primary" }] };
+  return { title: `Scan ${p.domain ?? "their website"}`, say: "It reads only what is public, so it needs no permission. It takes about a minute.", actions: [{ act: "scan", label: "Scan website", kind: "primary" }] };
 }
 
 /** Where a prospect goes when it is reopened: back to wherever its audit left it. */
@@ -121,26 +131,26 @@ export function attention(d: { leads: Lead[]; clients: Client[]; proposals: Prop
   if (changes.length) out.push({ key: "changes", count: changes.length, title: changes.length === 1 ? "A client asked for changes to a quote" : `${changes.length} quotes have changes requested`, detail: names(changes.map(owner)), href: one(changes, (p) => `#/quotes/${p.id}`, "#/quotes"), action: "Revise" });
 
   const fresh = leads.filter((l) => l.status === "new");
-  if (fresh.length) out.push({ key: "new-leads", count: fresh.length, title: fresh.length === 1 ? "1 new lead to contact" : `${fresh.length} new leads to contact`, detail: names(fresh.map((l) => l.company || l.name)), href: one(fresh, (l) => `#/leads/${l.id}`, "#/leads"), action: "Reach out" });
+  if (fresh.length) out.push({ key: "new-leads", count: fresh.length, title: fresh.length === 1 ? "1 new lead to contact" : `${fresh.length} new leads to contact`, detail: names(fresh.map((l) => l.company || l.name)), href: one(fresh, (l) => `#/leads/${l.id}`, "#/leads?stage=new"), action: "Reach out" });
 
   const replied = prospects.filter((p) => p.status === "responded");
-  if (replied.length) out.push({ key: "replied", count: replied.length, title: replied.length === 1 ? "A prospect replied" : `${replied.length} prospects replied`, detail: names(replied.map((p) => p.business_name)), href: one(replied, (p) => `#/prospects/${p.id}`, "#/prospects"), action: "Convert to lead" });
+  if (replied.length) out.push({ key: "replied", count: replied.length, title: replied.length === 1 ? "A prospect replied" : `${replied.length} prospects replied`, detail: names(replied.map((p) => p.business_name)), href: one(replied, (p) => `#/prospects/${p.id}`, "#/prospects?stage=responded"), action: "Convert to lead" });
 
   const drafts = quotes.filter((p) => p.status === "draft");
   if (drafts.length) out.push({ key: "drafts", count: drafts.length, title: drafts.length === 1 ? "1 quote is still a draft" : `${drafts.length} quotes are still drafts`, detail: names(drafts.map(owner)), href: one(drafts, (p) => `#/quotes/${p.id}`, "#/quotes"), action: "Finish and send" });
 
   const noQuote = leads.filter((l) => l.status === "contacted" && !quotes.some((p) => p.lead_id === l.id));
-  if (noQuote.length) out.push({ key: "to-quote", count: noQuote.length, title: noQuote.length === 1 ? "1 contacted lead has no quote yet" : `${noQuote.length} contacted leads have no quote yet`, detail: names(noQuote.map((l) => l.company || l.name)), href: one(noQuote, (l) => `#/leads/${l.id}`, "#/leads"), action: "Create quote" });
+  if (noQuote.length) out.push({ key: "to-quote", count: noQuote.length, title: noQuote.length === 1 ? "1 contacted lead has no quote yet" : `${noQuote.length} contacted leads have no quote yet`, detail: names(noQuote.map((l) => l.company || l.name)), href: one(noQuote, (l) => `#/leads/${l.id}`, "#/leads?stage=contacted"), action: "Create quote" });
 
   const ready = prospects.filter((p) => p.status === "audited");
-  if (ready.length) out.push({ key: "ready", count: ready.length, title: ready.length === 1 ? "1 audit is ready to send" : `${ready.length} audits are ready to send`, detail: names(ready.map((p) => p.business_name)), href: one(ready, (p) => `#/prospects/${p.id}`, "#/prospects"), action: "Review and send" });
+  if (ready.length) out.push({ key: "ready", count: ready.length, title: ready.length === 1 ? "1 audit is ready to send" : `${ready.length} audits are ready to send`, detail: names(ready.map((p) => p.business_name)), href: one(ready, (p) => `#/prospects/${p.id}`, "#/prospects?stage=audited"), action: "Review and send" });
 
   const won = leads.filter((l) => l.status === "won" && !d.clients.some((c) => c.lead_id === l.id));
-  if (won.length) out.push({ key: "won", count: won.length, title: won.length === 1 ? "1 won lead is not a client yet" : `${won.length} won leads are not clients yet`, detail: names(won.map((l) => l.company || l.name)), href: one(won, (l) => `#/leads/${l.id}`, "#/leads"), action: "Convert to client" });
+  if (won.length) out.push({ key: "won", count: won.length, title: won.length === 1 ? "1 won lead is not a client yet" : `${won.length} won leads are not clients yet`, detail: names(won.map((l) => l.company || l.name)), href: one(won, (l) => `#/leads/${l.id}`, "#/leads?stage=won"), action: "Convert to client" });
 
   const { latest } = latestAudits(d.audits);
   const failed = prospects.filter((p) => latest.get(p.id)?.scan_status === "failed" && ["new", "auditing"].includes(p.status));
-  if (failed.length) out.push({ key: "failed", count: failed.length, title: failed.length === 1 ? "1 scan failed" : `${failed.length} scans failed`, detail: names(failed.map((p) => p.business_name)), href: one(failed, (p) => `#/prospects/${p.id}`, "#/prospects"), action: "Scan again" });
+  if (failed.length) out.push({ key: "failed", count: failed.length, title: failed.length === 1 ? "1 scan failed" : `${failed.length} scans failed`, detail: names(failed.map((p) => p.business_name)), href: one(failed, (p) => `#/prospects/${p.id}`, "#/prospects?stage=new"), action: "Scan again" });
 
   return out;
 }

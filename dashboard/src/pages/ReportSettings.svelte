@@ -3,7 +3,7 @@
   import Confirm from "../components/Confirm.svelte";
   import LoadState from "../components/LoadState.svelte";
   import PageHeader from "../components/PageHeader.svelte";
-  import ReportsNav from "../components/ReportsNav.svelte";
+  import SettingsNav from "../components/SettingsNav.svelte";
   import { messageOf, toast } from "../lib/toast.svelte.ts";
   import { thisWeek } from "../lib/reports.ts";
   import type { Client, ReportRow, ReportSettings } from "../lib/types.ts";
@@ -71,8 +71,8 @@
   }
 </script>
 
-<PageHeader title="Report settings" />
-<ReportsNav current="settings" />
+<PageHeader title="Settings" sub="Report emails. Preview or live mode, and when reports are made and sent." />
+<SettingsNav current="report-settings" />
 
 {#if !saved}
   <LoadState error={loadError} what="the settings" onretry={() => { loadError = ""; load(); }} />

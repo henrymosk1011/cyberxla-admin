@@ -1,32 +1,36 @@
 <script lang="ts">
-  // One prospect, start to finish on one page: where it is on its path, the
-  // audit and what it found, the email that sends the report, and the history.
-  // The button in the header is always the next thing to do.
+  // One prospect, open in the prospects workspace. It leads with the next step
+  // in plain words and its buttons, then what that step needs, in order: the
+  // audit result, the email that sends the report, the findings and the PDF.
+  // Notes, history and details follow.
   import db from "$db";
   import Icon from "../components/Icon.svelte";
   import Confirm from "../components/Confirm.svelte";
   import Menu, { type MenuItem } from "../components/Menu.svelte";
   import Modal from "../components/Modal.svelte";
   import Field from "../components/Field.svelte";
-  import PageHeader from "../components/PageHeader.svelte";
+  import PaneHead from "../components/PaneHead.svelte";
+  import Guide from "../components/Guide.svelte";
   import GradePill from "../components/GradePill.svelte";
   import LoadState from "../components/LoadState.svelte";
-  import RecordNav from "../components/RecordNav.svelte";
-  import StageTrack from "../components/StageTrack.svelte";
   import Timeline from "../components/Timeline.svelte";
   import AuditFindings from "../components/AuditFindings.svelte";
   import PageLightbox from "../components/PageLightbox.svelte";
   import { guardUnsaved } from "../lib/nav.svelte.ts";
   import { messageOf, toast } from "../lib/toast.svelte.ts";
   import { dateTime, localDay, phone, shortDate, STATUS_LABEL } from "../lib/format.ts";
-  import { PROSPECT_LABEL, prospectNext, reopenedStatus } from "../lib/pipeline.ts";
+  import { PROSPECT_LABEL, prospectGuide, reopenedStatus, type GuideAction } from "../lib/pipeline.ts";
   import { prospectsView } from "../lib/view.svelte.ts";
   import { AUTH_METHODS, type Audit, type AuditAction, type AuditAuthorization, type AuditEntry, type AuditRow, type AuditSettings, type AuthMethod, type AuthorizationInput, type Prospect, type ProspectNote, type ProspectStatus, type ReportPage } from "../lib/types.ts";
 
-  let { id, version, onchanged, auditId = null }: {
+  let { id, version, onchanged, auditId = null, back, known = true }: {
     id: string;
     version: number;
     onchanged?: () => void;
+    /** The way back to the list, shown on a narrow screen. */
+    back: { href: string; label: string };
+    /** False when the lists don't have this prospect (deleted, or a bad address). */
+    known?: boolean;
     /** Open on this audit instead of the newest one. */
     auditId?: string | null;
   } = $props();
@@ -57,7 +61,6 @@
   const selId = $derived(picked && audits.some((a) => a.id === picked) ? picked : auditId && audits.some((a) => a.id === auditId) ? auditId : (latest?.id ?? null));
   const row = $derived(audits.find((a) => a.id === selId) ?? null);
   const scanning = $derived(row?.scan_status === "queued" || row?.scan_status === "running");
-  const step = $derived(prospect ? prospectNext(prospect, latest) : null);
 
   // --- The email that carries the report ---
   let subject = $state("");
@@ -69,6 +72,7 @@
   const locked = $derived(!audit || audit.delivery === "sending" || audit.delivery === "sent");
   const differs = $derived(!!audit && (subject !== (audit.subject ?? "") || body !== (audit.email_body ?? "") || recipList.join(", ") !== audit.recipients.join(", ")));
   const live = $derived(settings?.mode === "live" && !!audit && !audit.is_test);
+  const guide = $derived(prospect ? prospectGuide(prospect, latest, settings?.mode === "live" && !latest?.is_test) : null);
   const problems = $derived((audit?.findings ?? []).filter((f) => !f.passed).length);
   const passes = $derived((audit?.findings ?? []).filter((f) => f.passed).length);
 
@@ -172,7 +176,7 @@
     }
     const ok = await confirm.ask(live
       ? { title: `Send the report to ${recipList.join(", ")}?`, body: "This emails the audit report to the business. Make sure the findings and the wording are right first.", action: "Send report", danger: true }
-      : { title: "Send yourself the preview?", body: "Preview mode is on, so this goes to henry@cyberx.la only, not to the business. Turn on live mode in Audit settings to send to prospects.", action: "Send preview" });
+      : { title: "Send yourself the preview?", body: "Preview mode is on, so this goes to henry@cyberx.la only, not to the business. Turn on live mode in Settings, Prospect audits, to send to prospects.", action: "Send preview" });
     if (!ok) return;
     await run(async () => {
       if (differs) await db.updateAudit(a.id, patch());
@@ -181,18 +185,14 @@
     }, "Couldn't send the report.", live ? "Report sent." : "Preview sent to henry@cyberx.la.");
   }
 
-  // --- Where it is on its path ---
-  const steps = $derived<{ key: ProspectStatus; label: string }[]>([
-    { key: "new", label: prospect?.status === "auditing" ? "Scanning" : "To scan" },
-    { key: "audited", label: "Ready to send" },
-    { key: "contacted", label: "Awaiting reply" },
-    { key: "responded", label: "Replied" },
-    { key: "converted", label: "Converted" },
-  ]);
+  // --- Where it stands ---
+  const STEPS: { key: ProspectStatus; label: string }[] = [
+    { key: "new", label: "To scan" }, { key: "audited", label: "Ready to send" }, { key: "contacted", label: "Awaiting reply" },
+    { key: "responded", label: "Replied" }, { key: "declined", label: "Not interested" },
+  ];
   const setStatus = (status: ProspectStatus) => run(() => db.updateProspect(id, { status }), "Couldn't update the prospect.");
   function pickStep(k: ProspectStatus) {
     if (!prospect) return;
-    if (k === "converted") { if (prospect.lead_id) location.hash = `#/leads/${prospect.lead_id}`; else convert(); return; }
     if (k === "audited" && !audits.some((a) => a.scan_status === "done")) { toast.info("Scan the website first", "A prospect is ready to send once an audit has finished."); return; }
     setStatus(k);
   }
@@ -209,17 +209,27 @@
       toast.error(messageOf(e, "Couldn't convert this prospect."));
     } finally { busy = false; }
   }
-  function next() {
-    if (!prospect || !step) return;
-    if (step.act === "scan") startScan("passive");
-    else if (step.act === "replied") setStatus("responded");
-    else if (step.act === "convert") convert();
-    else if (step.act === "reopen") setStatus(reopenedStatus(latest));
-    else if (step.act === "restore") run(() => db.archiveProspect(id, false), "Couldn't restore the prospect.");
+  async function act(a: GuideAction) {
+    if (!prospect) return;
+    if (a.act === "scan") {
+      if (latest?.scan_status === "failed") { const failed = latest.id; picked = failed; run(() => db.auditAction(failed, "rescan"), "Couldn't start the scan.", "Scan started."); }
+      else startScan("passive");
+    } else if (a.act === "cancel") { if (latest) { const running = latest.id; run(() => db.auditAction(running, "cancel"), "Couldn't cancel.", "Scan cancelled."); } }
+    else if (a.act === "send") {
+      // The next step is about the newest audit, whichever one is on screen.
+      if (latest && row?.id !== latest.id) { picked = latest.id; try { await loadAudit(); } catch { toast.error("Couldn't load the audit."); return; } }
+      send();
+    }
+    else if (a.act === "replied") setStatus("responded");
+    else if (a.act === "declined") setStatus("declined");
+    else if (a.act === "convert") convert();
+    else if (a.act === "edit") openEdit();
+    else if (a.act === "reopen") setStatus(reopenedStatus(latest));
+    else if (a.act === "restore") run(() => db.archiveProspect(id, false), "Couldn't restore the prospect.");
   }
   async function archive() {
     if (!prospect) return;
-    if (!(await confirm.ask({ title: "Archive this prospect?", body: "It leaves your list but nothing is deleted. You can restore it from the Archived group at the bottom of Prospects.", action: "Archive" }))) return;
+    if (!(await confirm.ask({ title: "Archive this prospect?", body: "It leaves your list but nothing is deleted. You can restore it from the Archived step.", action: "Archive" }))) return;
     await run(() => db.archiveProspect(id, true), "Couldn't archive the prospect.");
   }
   async function del() {
@@ -229,7 +239,7 @@
       await db.deleteProspect(id);
       toast.success(`${prospect.business_name} was deleted.`);
       onchanged?.();
-      location.hash = "#/prospects";
+      location.hash = back.href;
     } catch (e) {
       toast.error(messageOf(e, "Couldn't delete the prospect."));
     }
@@ -240,7 +250,7 @@
     const items: MenuItem[] = [{ label: "Edit details", onselect: openEdit }];
     if (p.website && audits.length && !scanning) items.push({ label: "Scan again", hint: "A fresh audit. Earlier ones are kept.", onselect: () => startScan("passive") });
     if (p.website) items.push({ label: "Run active audit", hint: liveAuth ? "Authorized intrusive testing" : "Needs a signed authorization on file", disabled: !liveAuth, onselect: () => startScan("active") });
-    if (!p.archived_at && p.status !== "declined" && p.status !== "converted") items.push({ label: "Not interested", onselect: () => setStatus("declined") });
+    if (!auths.length) items.push({ label: "Record active audit permission", onselect: openAuth });
     if (!p.archived_at) items.push({ label: "Archive", onselect: archive });
     items.push({ label: "Delete prospect", danger: true, onselect: del });
     return items;
@@ -346,189 +356,170 @@
   const tls = $derived(audit?.meta?.tls && typeof audit.meta.tls === "object" ? (audit.meta.tls as Record<string, unknown>) : null);
 </script>
 
-<RecordNav back={{ href: "#/prospects", label: "Prospects" }} view={prospectsView} {id} base="#/prospects/" noun="prospect" />
-
 {#if prospect === undefined}
-  <LoadState error={loadError} what="this prospect" onretry={() => { loadError = ""; load(); }} />
-{:else if prospect === null}
-  <p class="empty">This prospect doesn't exist or was deleted.</p>
+  <div class="pane"><LoadState error={loadError} what="this prospect" onretry={() => { loadError = ""; load(); }} /></div>
+{:else if prospect === null || !known}
+  <div class="pane"><a class="back" href={back.href}><Icon name="arrow-left" size={14} /> {back.label}</a><p class="empty">This prospect doesn't exist or was deleted.</p></div>
 {:else}
   {@const p = prospect}
-  <PageHeader title={p.business_name}>
-    {#snippet meta()}
+  {@const at = p.status === "auditing" ? "new" : p.status}
+  <div class="pane">
+    <PaneHead title={p.business_name} {back} view={prospectsView} {id} base="#/prospects/" noun="prospect" items={more}>
       <p class="contact">
         {#if p.website}<a href={p.website} target="_blank" rel="noopener noreferrer">{p.domain ?? p.website}<span class="sr-only"> (opens in a new tab)</span></a>{/if}
         {#if p.email}<a href="mailto:{p.email}">{p.email}</a>{/if}
         {#if p.phone}<a href={tel(p.phone)}>{phone(p.phone)}</a>{/if}
         {#if p.city || p.industry}<span>{[p.city, p.industry].filter(Boolean).join(" · ")}</span>{/if}
       </p>
-    {/snippet}
-    {#if step}
-      {#if step.act === "wait"}<span class="waiting"><span class="spinner" aria-hidden="true"></span> Scanning</span>
-      {:else if step.act === "link" && step.href !== `#/prospects/${id}`}<a class="btn primary" href={step.href}>{step.label} <Icon name="arrow-right" size={14} /></a>
-      {:else if step.act === "link" && p.status === "audited"}<button class="btn primary" disabled={busy || locked} onclick={send}><Icon name="send" size={15} /> {live ? "Send report" : "Send preview"}</button>
-      {:else if step.act === "link"}<button class="btn primary" onclick={openEdit}>{step.label}</button>
-      {:else}<button class="btn primary" disabled={busy} onclick={next}>{step.label}</button>{/if}
+      {#snippet value()}
+        {#if latest?.scan_status === "done"}<GradePill grade={latest.grade} score={latest.score} size="md" />{/if}
+      {/snippet}
+    </PaneHead>
+
+    {#if guide}
+      <Guide {guide} onact={act} busy={busy || (guide.actions[0]?.act === "send" && locked)}>
+        <label for="prospect-step">Step</label>
+        <select id="prospect-step" class="standsel" value={at} disabled={busy || !!p.archived_at || p.status === "converted"}
+          onchange={(e) => { const k = e.currentTarget.value as ProspectStatus; e.currentTarget.value = at; pickStep(k); }}>
+          {#each STEPS as st (st.key)}<option value={st.key}>{st.label}</option>{/each}
+          {#if p.status === "converted"}<option value="converted">Became a lead</option>{/if}
+        </select>
+      </Guide>
     {/if}
-    <Menu label="More actions for this prospect" items={more} />
-  </PageHeader>
 
-  {#if p.archived_at}
-    <p class="callout">This prospect was archived on {shortDate(p.archived_at)}. It's off your list but kept.</p>
-  {/if}
-
-  <section class="card stage">
-    <StageTrack label="Step" {steps} value={p.status === "auditing" ? "new" : p.status} onpick={pickStep} disabled={busy || !!p.archived_at} />
-    <div class="stageside">
-      {#if p.status === "declined"}<span class="tag">Not interested</span>{/if}
-    </div>
-  </section>
-
-  <div class="cols">
-    <div class="main">
-      <section class="card audit" aria-labelledby="audit-h">
-        <div class="card-head">
-          <h2 id="audit-h">Security audit</h2>
-          <div class="auditacts">
-            {#if audits.length > 1}
-              <label class="sr-only" for="audit-pick">Which audit to show</label>
-              <select id="audit-pick" class="input sm" value={selId} onchange={(e) => { picked = e.currentTarget.value; loadAudit().catch(() => toast.error("Couldn't load that audit.")); }}>
-                {#each audits as a (a.id)}<option value={a.id}>{auditName(a)}</option>{/each}
-              </select>
-            {/if}
-            {#if row}<Menu label="More actions for this audit" items={auditMore} />{/if}
-          </div>
-        </div>
-
-        {#if !row}
-          <div class="blank">
-            <p class="muted">{p.website ? "No audit yet. A scan reads only what is public and takes about a minute." : "Add this business's website, then scan it."}</p>
-            {#if p.website}<button class="btn primary" disabled={busy} onclick={() => startScan("passive")}><Icon name="bolt" size={15} /> Scan {p.domain ?? "website"}</button>
-            {:else}<button class="btn primary" onclick={openEdit}>Add website</button>{/if}
-          </div>
-        {:else if scanning}
-          <div class="blank" role="status">
-            <p><span class="spinner" aria-hidden="true"></span> {row.scan_status === "queued" ? "Queued. The scanner will pick this up shortly." : "Scanning the public posture now."}</p>
-            <button class="btn sm" disabled={busy} onclick={() => auditAct("cancel", "Scan cancelled.", "Couldn't cancel.")}>Cancel</button>
-          </div>
-        {:else if row.scan_status === "failed" || row.scan_status === "cancelled"}
-          <div class="blank">
-            <p>{#if row.scan_status === "failed"}<span class="tag bad">Scan failed</span> {row.scan_error ?? "The scan didn't finish."}{:else}This scan was cancelled.{/if}</p>
-            <button class="btn primary" disabled={busy} onclick={() => auditAct("rescan", "Scan started.", "Couldn't start the scan.")}>Try again</button>
-          </div>
-        {:else}
-          <div class="result">
-            <GradePill grade={row.grade} score={row.score} size="lg" />
-            <div class="result-txt">
-              <strong>{row.summary ?? "Audit complete."}</strong>
-              <span class="muted">{problems} {problems === 1 ? "issue" : "issues"} · {passes} {passes === 1 ? "check" : "checks"} passed{row.score !== null ? ` · score ${row.score} of 100` : ""}</span>
+    <div class="pane-cols">
+      <div class="pane-main">
+        {#if row && (row.scan_status === "done" || audits.length > 1)}
+          <section class="card audit" aria-labelledby="audit-h">
+            <div class="card-head">
+              <h2 id="audit-h">Security audit</h2>
+              <div class="auditacts">
+                {#if audits.length > 1}
+                  <label class="sr-only" for="audit-pick">Which audit to show</label>
+                  <select id="audit-pick" class="input sm" value={selId} onchange={(e) => { picked = e.currentTarget.value; loadAudit().catch(() => toast.error("Couldn't load that audit.")); }}>
+                    {#each audits as a (a.id)}<option value={a.id}>{auditName(a)}</option>{/each}
+                  </select>
+                {/if}
+                <Menu label="More actions for this audit" items={auditMore} />
+              </div>
             </div>
-          </div>
-          <dl class="scanfacts">
-            <div><dt>Target</dt><dd>{row.target_domain ?? "Unknown"}</dd></div>
-            {#if typeof audit?.meta?.ip === "string"}<div><dt>Resolved IP</dt><dd class="num">{audit.meta.ip}</dd></div>{/if}
-            {#if tls}<div><dt>Certificate</dt><dd>{[tls.issuer, tls.days_left != null ? `${String(tls.days_left)} days left` : ""].filter(Boolean).join(" · ")}</dd></div>{/if}
-            <div><dt>Scanned</dt><dd>{row.finished_at ? dateTime(row.finished_at) : dateTime(row.created_at)}</dd></div>
-            <div><dt>Kind</dt><dd>{row.kind === "active" ? "Active" : "Passive"}{row.is_test ? " (test)" : ""}</dd></div>
-          </dl>
+            {#if scanning}
+              <p class="state" role="status"><span class="spinner" aria-hidden="true"></span> {row.scan_status === "queued" ? "Queued. The scanner will pick this up shortly." : "Scanning the public posture now."}</p>
+            {:else if row.scan_status !== "done"}
+              <p class="state">{#if row.scan_status === "failed"}<span class="tag bad">Scan failed</span> {row.scan_error ?? "The scan didn't finish."}{:else}This scan was cancelled.{/if}</p>
+            {:else}
+              <div class="result">
+                <GradePill grade={row.grade} score={row.score} size="lg" />
+                <div class="result-txt">
+                  <strong>{row.summary ?? "Audit complete."}</strong>
+                  <span class="muted">{problems} {problems === 1 ? "issue" : "issues"} · {passes} {passes === 1 ? "check" : "checks"} passed{row.score !== null ? ` · score ${row.score} of 100` : ""}</span>
+                </div>
+              </div>
+              <dl class="scanfacts">
+                <div><dt>Target</dt><dd>{row.target_domain ?? "Unknown"}</dd></div>
+                {#if typeof audit?.meta?.ip === "string"}<div><dt>Resolved IP</dt><dd class="num">{audit.meta.ip}</dd></div>{/if}
+                {#if tls}<div><dt>Certificate</dt><dd>{[tls.issuer, tls.days_left != null ? `${String(tls.days_left)} days left` : ""].filter(Boolean).join(" · ")}</dd></div>{/if}
+                <div><dt>Scanned</dt><dd>{row.finished_at ? dateTime(row.finished_at) : dateTime(row.created_at)}</dd></div>
+                <div><dt>Kind</dt><dd>{row.kind === "active" ? "Active" : "Passive"}{row.is_test ? " (test)" : ""}</dd></div>
+              </dl>
+            {/if}
+          </section>
         {/if}
-      </section>
 
-      {#if row?.scan_status === "done" && audit}
-        <AuditFindings findings={audit.findings} />
+        {#if row?.scan_status === "done" && audit}
+          {@const a = audit}
+          <section class="card" aria-labelledby="mail-h">
+            <div class="card-head">
+              <div>
+                <h2 id="mail-h">The email</h2>
+                <p class="sub">{#if a.delivery === "sent"}This is what went out, with the report attached.{:else if live}Live mode. Send emails this, with the report attached, to the business.{:else}Preview mode. Send goes to henry@cyberx.la only. <a href="#/prospects/settings">Change in Settings</a>{/if}</p>
+              </div>
+              {#if a.delivery === "sent"}<span class="tag good"><Icon name="check" size={12} /> Sent {a.sent_at ? shortDate(a.sent_at) : ""}</span>
+              {:else if a.delivery === "sending"}<span class="tag">Sending</span>
+              {:else if a.delivery === "failed"}<span class="tag bad">Send failed</span>{/if}
+            </div>
+            {#if a.delivery === "failed" && a.send_error}<p class="callout warn">{a.send_error}</p>{/if}
+            <div class="mailform">
+              <label for="au-to">To</label>
+              <input id="au-to" class="input" type="text" inputmode="email" autocomplete="off" bind:this={toField} bind:value={recips} oninput={() => (touched = true)} disabled={locked} placeholder="owner@example.com" />
+              <label for="au-subj">Subject</label>
+              <input id="au-subj" class="input" bind:value={subject} oninput={() => (touched = true)} disabled={locked} maxlength="300" />
+              <label for="au-body">Message</label>
+              <textarea id="au-body" class="input" bind:value={body} oninput={() => (touched = true)} disabled={locked} maxlength="20000" rows="8"></textarea>
+            </div>
+            {#if !locked}
+              <div class="mailacts">
+                {#if touched && differs}<button class="btn ghost" disabled={busy} onclick={saveEmail}>Save draft</button>{/if}
+                <button class="btn" disabled={busy} onclick={() => auditAct("copy", "A copy is on its way to henry@cyberx.la.", "Couldn't send the copy.")}>Send me a copy</button>
+                <button class="btn" disabled={busy} onclick={send}><Icon name="send" size={14} /> {live ? "Send report" : "Send preview"}</button>
+              </div>
+            {/if}
+          </section>
 
-        <section class="card" aria-labelledby="pdf-h">
-          <div class="card-head"><h2 id="pdf-h">Report PDF</h2><span class="muted small">Attached to the email</span></div>
-          {#if pages.length}
-            <ul class="pdf">
-              {#each pages as pg, i (pg.page)}
-                <li><button type="button" class="pagebtn" onclick={(e) => lightbox?.open(i, e.currentTarget)}><img src={pg.src} alt="Report page {pg.page}. Open it large." loading="lazy" /></button></li>
+          <AuditFindings findings={audit.findings} />
+
+          <section class="card" aria-labelledby="pdf-h">
+            <div class="card-head"><h2 id="pdf-h">Report PDF</h2><span class="muted small">Attached to the email</span></div>
+            {#if pages.length}
+              <ul class="pdf">
+                {#each pages as pg, i (pg.page)}
+                  <li><button type="button" class="pagebtn" onclick={(e) => lightbox?.open(i, e.currentTarget)}><img src={pg.src} alt="Report page {pg.page}. Open it large." loading="lazy" /></button></li>
+                {/each}
+              </ul>
+            {:else}
+              <p class="muted">The branded PDF renders when the scanner connects.</p>
+            {/if}
+          </section>
+        {/if}
+      </div>
+
+      <div class="pane-side">
+        <Timeline {notes} {activity} {describe} onadd={addNote} ondelete={deleteNote} bind:draft placeholder="Outreach notes, replies, next steps" />
+
+        <section class="card">
+          <div class="card-head"><h2>Details</h2><button class="btn ghost sm" onclick={openEdit}><Icon name="edit" size={14} /> Edit</button></div>
+          <dl class="factlist">
+            <div><dt>Website</dt><dd class:unset={!p.website}>{#if p.website}<a href={p.website} target="_blank" rel="noopener noreferrer">{p.domain ?? p.website}</a>{:else}Not set{/if}</dd></div>
+            <div><dt>Contact</dt><dd class:unset={!p.contact_name}>{p.contact_name || "Not set"}</dd></div>
+            <div><dt>Email</dt><dd class:unset={!p.email}>{#if p.email}<a href="mailto:{p.email}">{p.email}</a>{:else}Not set{/if}</dd></div>
+            <div><dt>Phone</dt><dd class:unset={!p.phone}>{#if p.phone}<a href={tel(p.phone)}>{phone(p.phone)}</a>{:else}Not set{/if}</dd></div>
+            <div><dt>Location</dt><dd class:unset={!p.city && !p.region}>{[p.city, p.region].filter(Boolean).join(", ") || "Not set"}</dd></div>
+            <div><dt>Industry</dt><dd class:unset={!p.industry}>{p.industry || "Not set"}</dd></div>
+            <div><dt>Came from</dt><dd>{SOURCE[p.source] ?? STATUS_LABEL[p.source] ?? p.source}</dd></div>
+            <div><dt>Added</dt><dd>{shortDate(p.created_at)}</dd></div>
+            {#if p.archived_at}<div><dt>Archived</dt><dd>{shortDate(p.archived_at)}</dd></div>{/if}
+            {#if p.lead_id}<div><dt>Lead</dt><dd><a href="#/leads/{p.lead_id}">Open the lead</a></dd></div>{/if}
+          </dl>
+        </section>
+
+        {#if auths.length}
+          <section class="card">
+            <div class="card-head">
+              <h2>Active audit permission{#if liveAuth}<span class="tag good">On file</span>{/if}</h2>
+              <button class="btn ghost sm" onclick={openAuth}>Record</button>
+            </div>
+            <p class="muted small">A scan only reads what is public and needs no permission. An active audit probes the site, so it stays locked until a current signed authorization for this domain is on file.</p>
+            <ul class="authlist">
+              {#each auths as a (a.id)}
+                <li class:dead={!authLive(a)}>
+                  <div class="auth-main">
+                    <strong>{a.authorized_by_name}{#if a.authorized_by_title}<span class="muted">, {a.authorized_by_title}</span>{/if}</strong>
+                    <span class="muted small">{a.domain} · {AUTH_METHOD_LABEL[a.method]}</span>
+                    <span class="muted small">{shortDate(a.signed_on)} to {shortDate(a.expires_on)}</span>
+                  </div>
+                  <div class="auth-side">
+                    {#if a.revoked_at}<span class="tag bad">Revoked</span>
+                    {:else if authLive(a)}<span class="tag good">Live</span>
+                    {:else}<span class="tag">Expired</span>{/if}
+                    <button class="linkbtn" onclick={() => revokeAuth(a)}>{a.revoked_at ? "Reinstate" : "Revoke"}</button>
+                  </div>
+                </li>
               {/each}
             </ul>
-          {:else}
-            <p class="muted">The branded PDF renders when the scanner connects.</p>
-          {/if}
-        </section>
-      {/if}
-    </div>
-
-    <aside class="side">
-      {#if row?.scan_status === "done" && audit}
-        {@const a = audit}
-        <section class="card" aria-labelledby="mail-h">
-          <div class="card-head">
-            <h2 id="mail-h">Send the report</h2>
-            {#if a.delivery === "sent"}<span class="tag good"><Icon name="check" size={12} /> Sent {a.sent_at ? shortDate(a.sent_at) : ""}</span>
-            {:else if a.delivery === "sending"}<span class="tag">Sending</span>
-            {:else if a.delivery === "failed"}<span class="tag bad">Send failed</span>{/if}
-          </div>
-          {#if a.delivery === "failed" && a.send_error}<p class="callout bad">{a.send_error}</p>{/if}
-          {#if a.delivery !== "sent"}
-            {#if live}<p class="mode">Live mode. Send emails the report to the business.</p>
-            {:else}<p class="mode">Preview mode. Send goes to henry@cyberx.la only. <a href="#/prospects/settings">Audit settings</a></p>{/if}
-          {/if}
-          <div class="mailform">
-            <label for="au-to">To</label>
-            <input id="au-to" class="input" type="text" inputmode="email" autocomplete="off" bind:this={toField} bind:value={recips} oninput={() => (touched = true)} disabled={locked} placeholder="owner@example.com" />
-            <label for="au-subj">Subject</label>
-            <input id="au-subj" class="input" bind:value={subject} oninput={() => (touched = true)} disabled={locked} maxlength="300" />
-            <label for="au-body">Message</label>
-            <textarea id="au-body" class="input" bind:value={body} oninput={() => (touched = true)} disabled={locked} maxlength="20000" rows="9"></textarea>
-          </div>
-          {#if !locked}
-            <div class="mailacts">
-              {#if touched && differs}<button class="btn ghost sm" disabled={busy} onclick={saveEmail}>Save draft</button>{/if}
-              <button class="btn sm" disabled={busy} onclick={() => auditAct("copy", "A copy is on its way to henry@cyberx.la.", "Couldn't send the copy.")}>Send me a copy</button>
-              <button class="btn primary sm" disabled={busy} onclick={send}><Icon name="send" size={14} /> {live ? "Send report" : "Send preview"}</button>
-            </div>
-          {/if}
-        </section>
-      {/if}
-
-      <Timeline {notes} {activity} {describe} onadd={addNote} ondelete={deleteNote} bind:draft placeholder="Outreach notes, replies, next steps" />
-
-      <section class="card">
-        <div class="card-head"><h2>Details</h2><button class="btn ghost sm" onclick={openEdit}><Icon name="edit" size={14} /> Edit</button></div>
-        <dl class="factlist">
-          <div><dt>Website</dt><dd class:unset={!p.website}>{#if p.website}<a href={p.website} target="_blank" rel="noopener noreferrer">{p.domain ?? p.website}</a>{:else}Not set{/if}</dd></div>
-          <div><dt>Contact</dt><dd class:unset={!p.contact_name}>{p.contact_name || "Not set"}</dd></div>
-          <div><dt>Email</dt><dd class:unset={!p.email}>{#if p.email}<a href="mailto:{p.email}">{p.email}</a>{:else}Not set{/if}</dd></div>
-          <div><dt>Phone</dt><dd class:unset={!p.phone}>{#if p.phone}<a href={tel(p.phone)}>{phone(p.phone)}</a>{:else}Not set{/if}</dd></div>
-          <div><dt>Location</dt><dd class:unset={!p.city && !p.region}>{[p.city, p.region].filter(Boolean).join(", ") || "Not set"}</dd></div>
-          <div><dt>Industry</dt><dd class:unset={!p.industry}>{p.industry || "Not set"}</dd></div>
-          <div><dt>Came from</dt><dd>{SOURCE[p.source] ?? STATUS_LABEL[p.source] ?? p.source}</dd></div>
-          <div><dt>Added</dt><dd>{shortDate(p.created_at)}</dd></div>
-          {#if p.lead_id}<div><dt>Lead</dt><dd><a href="#/leads/{p.lead_id}">Open the lead</a></dd></div>{/if}
-        </dl>
-      </section>
-
-      <section class="card">
-        <div class="card-head">
-          <h2>Active audit permission{#if liveAuth}<span class="tag good">On file</span>{/if}</h2>
-          <button class="btn ghost sm" onclick={openAuth}>Record</button>
-        </div>
-        <p class="muted small">A scan only reads what is public and needs no permission. An active audit probes the site, so it stays locked until a current signed authorization for this domain is on file.</p>
-        {#if auths.length}
-          <ul class="authlist">
-            {#each auths as a (a.id)}
-              <li class:dead={!authLive(a)}>
-                <div class="auth-main">
-                  <strong>{a.authorized_by_name}{#if a.authorized_by_title}<span class="muted">, {a.authorized_by_title}</span>{/if}</strong>
-                  <span class="muted small">{a.domain} · {AUTH_METHOD_LABEL[a.method]}</span>
-                  <span class="muted small">{shortDate(a.signed_on)} to {shortDate(a.expires_on)}</span>
-                </div>
-                <div class="auth-side">
-                  {#if a.revoked_at}<span class="tag bad">Revoked</span>
-                  {:else if authLive(a)}<span class="tag good">Live</span>
-                  {:else}<span class="tag">Expired</span>{/if}
-                  <button class="linkbtn" onclick={() => revokeAuth(a)}>{a.revoked_at ? "Reinstate" : "Revoke"}</button>
-                </div>
-              </li>
-            {/each}
-          </ul>
+          </section>
         {/if}
-      </section>
-    </aside>
+      </div>
+    </div>
   </div>
 {/if}
 
@@ -578,15 +569,12 @@
 <Confirm bind:this={confirm} />
 
 <style>
-  .waiting { display: inline-flex; align-items: center; gap: 8px; height: var(--control-md); padding: 0 12px; font-size: var(--fs-md); color: var(--text-2); }
-  .stage { display: flex; align-items: center; gap: 16px; padding: 14px 16px 10px; margin-bottom: 16px; }
-  .stage :global(.track) { flex: 1; min-width: 0; }
-  .stageside { flex: none; }
-  .stageside:empty { display: none; }
+  .standsel { height: var(--control-sm); padding: 0 26px 0 9px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); background-color: var(--surface-2); background-position: right 8px center; font-size: var(--fs-sm); font-weight: 550; color: var(--text); }
+  .standsel:hover:not(:disabled) { border-color: rgba(255, 255, 255, 0.24); }
+  .standsel:disabled { opacity: 0.7; cursor: not-allowed; }
   .auditacts { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .auditacts select { max-width: 240px; }
-  .blank { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
-  .blank p { display: flex; align-items: center; gap: 10px; flex: 1 1 260px; min-width: 0; }
+  .auditacts select { max-width: 240px; height: var(--control-md); font-size: var(--fs-sm); }
+  .state { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--text-2); }
   .result { display: flex; align-items: center; gap: 16px; }
   .result-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .result-txt strong { font-weight: 600; font-size: var(--fs-lg); letter-spacing: -0.01em; }
@@ -596,11 +584,11 @@
   .scanfacts dt { font-size: var(--fs-xs); color: var(--muted); }
   .scanfacts dd { font-size: var(--fs-sm); color: var(--text); overflow-wrap: anywhere; margin-top: 2px; }
   .small { font-size: var(--fs-xs); }
+  .card-head .sub a { color: var(--text-2); }
   .pdf { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
   .pagebtn { display: block; width: 100%; padding: 0; border: 1px solid var(--line-2); border-radius: var(--radius-sm); overflow: hidden; background: #fff; cursor: zoom-in; transition: border-color 0.15s var(--ease); }
   .pagebtn:hover { border-color: var(--text-2); }
   .pagebtn img { display: block; width: 100%; height: auto; }
-  .mode { font-size: var(--fs-sm); color: var(--text-2); padding: 8px 10px; margin-bottom: 12px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--surface-2); }
   .mailform { display: flex; flex-direction: column; }
   .mailform label { font-size: var(--fs-xs); font-weight: 500; color: var(--text-2); margin: 10px 0 4px; }
   .mailform label:first-child { margin-top: 0; }
@@ -615,6 +603,7 @@
   .stack { display: flex; flex-direction: column; gap: 14px; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+  @media (pointer: coarse) { .standsel { height: 36px; } }
   @media (max-width: 640px) {
     .two { grid-template-columns: 1fr; }
     .result { align-items: flex-start; }

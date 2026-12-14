@@ -1,7 +1,7 @@
 <script lang="ts">
   import db from "$db";
-  import Icon from "../components/Icon.svelte";
   import PageHeader from "../components/PageHeader.svelte";
+  import SettingsNav from "../components/SettingsNav.svelte";
   import Field from "../components/Field.svelte";
   import SaveBar from "../components/SaveBar.svelte";
   import LoadState from "../components/LoadState.svelte";
@@ -39,13 +39,12 @@
   }
 </script>
 
-<a class="back" href="#/prospects"><Icon name="arrow-left" size={14} /> Prospects</a>
+<PageHeader title="Settings" sub="Prospect audits. How security audits are run and emailed to prospects." />
+<SettingsNav current="audits" />
 
 {#if saved === undefined}
   <LoadState error={loadError} what="the settings" onretry={load} />
 {:else if form}
-  <PageHeader title="Audit settings" sub="How security audits are sent" />
-
   <section class="card">
     <h2>Sending mode</h2>
     <p class="muted intro">This is the safety switch. In preview, every audit email goes to henry@cyberx.la only, so you can review before anyone outside sees it.</p>

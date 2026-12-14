@@ -4,7 +4,6 @@
   import Login from "./pages/Login.svelte";
   import Overview from "./pages/Overview.svelte";
   import Leads from "./pages/Leads.svelte";
-  import LeadDetail from "./pages/LeadDetail.svelte";
   import Clients from "./pages/Clients.svelte";
   import ClientDetail from "./pages/ClientDetail.svelte";
   import Projects from "./pages/Projects.svelte";
@@ -15,7 +14,7 @@
   import { lock } from "./lib/vault.svelte.ts";
   import Toast from "./components/Toast.svelte";
   import Palette from "./components/Palette.svelte";
-  import { attention, latestAudits } from "./lib/pipeline.ts";
+  import { attention } from "./lib/pipeline.ts";
   import Brand from "./components/Brand.svelte";
   import Skeleton from "./components/Skeleton.svelte";
   import { tick } from "svelte";
@@ -62,7 +61,7 @@
     if (qd) return UUID.test(qd[1]!) ? { page: "quote" as const, id: qd[1]!, act: query.get("send") === "1" ? ("send" as const) : query.get("publish") === "1" ? ("publish" as const) : ("" as const) } : { page: "notfound" as const };
     const m = h.match(/^\/leads\/([^/]+)$/);
     if (m) return UUID.test(m[1]!) ? { page: "lead" as const, id: m[1]! } : { page: "notfound" as const };
-    if (h === "/leads") return { page: "leads" as const };
+    if (h === "/leads") return { page: "leads" as const, stage: query.get("stage") ?? "" };
     if (h === "/board") return { page: "board" as const };
     if (h === "/clients") return { page: "clients" as const };
     if (h === "/services") return { page: "services" as const };
@@ -72,7 +71,7 @@
     if (h === "/reports/template") return { page: "report-template" as const };
     const r = h.match(/^\/reports\/([^/]+)$/);
     if (r) return UUID.test(r[1]!) ? { page: "report" as const, id: r[1]!, tab: query.get("tab") ?? "" } : { page: "notfound" as const };
-    if (h === "/prospects") return { page: "prospects" as const };
+    if (h === "/prospects") return { page: "prospects" as const, stage: query.get("stage") ?? "" };
     if (h === "/prospects/settings") return { page: "prospect-settings" as const };
     const pr = h.match(/^\/prospects\/([^/]+)$/);
     if (pr) return UUID.test(pr[1]!) ? { page: "prospect" as const, id: pr[1]! } : { page: "notfound" as const };
@@ -95,8 +94,11 @@
   const todo = $derived(attention({ leads, clients, proposals, prospects, audits: prospectAudits }));
   const WAITING: Record<string, string[]> = { "#/prospects": ["replied", "ready", "failed"], "#/leads": ["new-leads", "to-quote", "won"], "#/quotes": ["changes", "drafts"] };
   const waiting = (href: string) => todo.filter((t) => WAITING[href]?.includes(t.key)).reduce((n, t) => n + t.count, 0);
-  const leadProspect = $derived(route.page === "lead" ? prospects.find((p) => p.lead_id === route.id) ?? null : null);
-  const leadProspectAudit = $derived(leadProspect ? latestAudits(prospectAudits).latest.get(leadProspect.id) ?? null : null);
+  // Leads and Prospects are workspaces: the list and the open record share the
+  // screen, so the list, a record and (for leads) the board are one page each.
+  const workspace = $derived(["leads", "lead", "board"].includes(route.page) ? "leads" : ["prospects", "prospect", "audit"].includes(route.page) ? "prospects" : "");
+  // An audit's address opens its prospect, on that audit.
+  const auditProspect = $derived(route.page === "audit" ? prospectAudits.find((a) => a.id === route.id)?.prospect_id ?? null : null);
 
   // The command bar: search everything, jump anywhere, start an action.
   let paletteOpen = $state(false);
@@ -127,12 +129,12 @@
         leave.guard = null;
       }
       at = step() ?? at;
-      // The new page's heading takes focus. Switching between the leads list
-      // and board is the same page, so focus stays on the switch.
-      const from = route.page;
+      // The new page's heading takes focus. Inside a workspace, picking a stage
+      // or switching to the board keeps focus where it is; opening a record
+      // moves it to the record's name.
+      const from = workspace;
       hash = location.hash; navOpen = false; window.scrollTo(0, 0);
-      const sameLeadsPage = ["leads", "board"].includes(from) && ["leads", "board"].includes(route.page);
-      arrival.pending = !sameLeadsPage;
+      arrival.pending = !(from && from === workspace) || "id" in route;
       // Lists are cheap to reload; keeps clients and totals current after edits on detail pages.
       if (auth?.step === "ready" && loaded) refresh();
     };
@@ -196,20 +198,20 @@
       case "client": { const c = clients.find((x) => x.id === route.id); return c ? c.company || c.contact_name || "Client" : "Client"; }
       case "projects": return "Projects";
       case "project": return projects.find((x) => x.id === route.id)?.name ?? "Project";
-      case "services": return "Services";
+      case "services": return "Settings";
       case "quotes": return "Quotes";
       case "quote": { const q = proposals.find((x) => x.id === route.id); return q ? `Q${q.number}` : "Quote"; }
-      case "quote-templates": return "Quote templates";
-      case "quote-settings": return "Quote settings";
+      case "quote-templates": return "Settings";
+      case "quote-settings": return "Settings";
       case "payments": return "Payments";
       case "reports": return "Reports";
       case "report": return "Report";
-      case "report-settings": return "Report settings";
-      case "report-template": return "Report template";
+      case "report-settings": return "Settings";
+      case "report-template": return "Settings";
       case "prospects": return "Prospects";
       case "prospect": { const p = prospects.find((x) => x.id === route.id); return p ? p.business_name : "Prospect"; }
       case "audit": return "Audit";
-      case "prospect-settings": return "Audit settings";
+      case "prospect-settings": return "Settings";
       default: return "Page not found";
     }
   });
@@ -236,28 +238,26 @@
   }
 
   // The menu follows the work: a prospect becomes a lead, a lead gets a quote,
-  // a won quote becomes a client. The leads board is a view of Leads, so it has
-  // no item of its own.
+  // a won quote becomes a client. Everything you set up once (services and
+  // prices, templates, how emails go out) lives under Settings.
   const nav = [
     { group: "", items: [
       { href: "#/", label: "Home", match: ["overview"], icon: "M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z" },
     ] },
-    { group: "Pipeline", items: [
-      { href: "#/prospects", label: "Prospects", match: ["prospects", "prospect", "prospect-settings", "audit"], icon: "M12 3l7 3v5c0 4.7-3.1 7.8-7 9-3.9-1.2-7-4.3-7-9V6zM9 12l2 2 4-4" },
+    { group: "Sales", items: [
+      { href: "#/prospects", label: "Prospects", match: ["prospects", "prospect", "audit"], icon: "M12 3l7 3v5c0 4.7-3.1 7.8-7 9-3.9-1.2-7-4.3-7-9V6zM9 12l2 2 4-4" },
       { href: "#/leads", label: "Leads", match: ["leads", "lead", "board"], icon: "M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6M21 19v-1a4 4 0 0 0-3-3.87M15.5 4.13a3 3 0 0 1 0 5.74" },
-      { href: "#/quotes", label: "Quotes", match: ["quotes", "quote", "quote-templates", "quote-settings", "payments"], icon: "M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7M9 8h3" },
+      { href: "#/quotes", label: "Quotes", match: ["quotes", "quote", "payments"], icon: "M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7M9 8h3" },
     ] },
-    { group: "Client work", items: [
+    { group: "Clients", items: [
       { href: "#/clients", label: "Clients", match: ["clients", "client"], icon: "M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6M9 10h.01M15 10h.01" },
       { href: "#/projects", label: "Projects", match: ["projects", "project"], icon: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18" },
-      { href: "#/reports", label: "Reports", match: ["reports", "report", "report-settings", "report-template"], icon: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6M10 9h2" },
-    ] },
-    { group: "Catalog", items: [
-      { href: "#/services", label: "Services", match: ["services"], icon: "M12 2 3 7l9 5 9-5zM3 12l9 5 9-5M3 17l9 5 9-5" },
+      { href: "#/reports", label: "Reports", match: ["reports", "report"], icon: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6M10 9h2" },
     ] },
   ];
-  // The leads list and board are one page with a switch, so it keeps its search when you flip it.
-  const pageKey = $derived((route.page === "board" ? "leads" : route.page) + ("id" in route ? route.id : ""));
+  const settings = { href: "#/services", label: "Settings", match: ["services", "quote-templates", "quote-settings", "prospect-settings", "report-template", "report-settings"], icon: "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4" };
+  // A workspace keeps its list while you move between its records.
+  const pageKey = $derived(workspace || route.page + ("id" in route ? route.id : ""));
 
   // The menu on narrow screens: a drawer. Closed, nothing in it can be reached
   // by keyboard; open, the page behind it can't, and Escape or a tap outside closes it.
@@ -318,6 +318,10 @@
           </div>
         {/each}
       </nav>
+      <a class="settings" href={settings.href} aria-current={settings.match.includes(route.page) ? "page" : undefined}>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={settings.icon} /></svg>
+        <span class="label">Settings</span>
+      </a>
       <div class="me">
         <div class="state">
           <span class="live" class:on={live}><i aria-hidden="true"></i>{live ? "Live" : "Offline"}</span>
@@ -338,7 +342,7 @@
       <button class="menubtn" aria-label="Search" onclick={() => (paletteOpen = true)}><Icon name="search" size={19} /></button>
     </div>
 
-    <main class="content" inert={narrow && navOpen}>
+    <main class="content" class:wide={!!workspace && loaded} inert={narrow && navOpen}>
       <!-- A thin line while the lists reload in the background, in place of dimming the page. -->
       {#if stale && loaded}<div class="progress" aria-hidden="true"></div>{/if}
       {#if loadError}
@@ -351,11 +355,10 @@
       <div class="page" in:fly={{ y: 6, duration: ms(160), easing: cubicOut }}>
       {#if route.page === "overview"}
         <Overview leads={activeLeads} quotes={activeQuotes} {clients} {clientLines} {proposals} {prospects} {todo} />
-      {:else if route.page === "leads" || route.page === "board"}
-        <Leads {leads} quotes={activeQuotes} {clients} {proposals} view={route.page === "board" ? "board" : "list"} onstatus={setStatus} onchanged={refresh} />
-      {:else if route.page === "lead"}
-        <LeadDetail id={route.id} {version} onstatus={setStatus} clientFor={clients.find((c) => c.lead_id === route.id)?.id ?? null} onconverted={refresh}
-          projects={projects.filter((p) => p.lead_id === route.id)} {projectLines} proposals={proposals.filter((p) => p.lead_id === route.id)} prospect={leadProspect} prospectAudit={leadProspectAudit} />
+      {:else if workspace === "leads"}
+        <Leads {leads} quotes={activeQuotes} {clients} {proposals} {projects} {projectLines} {prospects} audits={prospectAudits} {version}
+          view={route.page === "board" ? "board" : "list"} selected={route.page === "lead" ? route.id : null} stage={route.page === "leads" ? route.stage : ""}
+          onstatus={setStatus} onchanged={refresh} />
       {:else if route.page === "clients"}
         <Clients {clients} services={clientLines} />
       {:else if route.page === "client"}
@@ -385,12 +388,13 @@
         {#await import("./pages/ReportSettings.svelte")}{@render pageLoading()}{:then { default: ReportSettings }}<ReportSettings {clients} />{:catch}{@render pageFailed()}{/await}
       {:else if route.page === "report-template"}
         {#await import("./pages/ReportTemplate.svelte")}{@render pageLoading()}{:then { default: ReportTemplate }}<ReportTemplate />{:catch}{@render pageFailed()}{/await}
-      {:else if route.page === "prospects"}
-        {#await import("./pages/Prospects.svelte")}{@render pageLoading()}{:then { default: Prospects }}<Prospects {prospects} audits={prospectAudits} onchanged={refresh} />{:catch}{@render pageFailed()}{/await}
-      {:else if route.page === "prospect"}
-        {#await import("./pages/ProspectDetail.svelte")}{@render pageLoading()}{:then { default: ProspectDetail }}<ProspectDetail id={route.id} {version} onchanged={refresh} />{:catch}{@render pageFailed()}{/await}
-      {:else if route.page === "audit"}
-        {#await import("./pages/AuditDetail.svelte")}{@render pageLoading()}{:then { default: AuditDetail }}<AuditDetail id={route.id} {version} onchanged={refresh} />{:catch}{@render pageFailed()}{/await}
+      {:else if route.page === "audit" && !auditProspect}
+        <div class="empty"><h1 class="nf" use:pageHeading>Audit not found</h1><p>That audit doesn't exist or was deleted. <a href="#/prospects">Go to Prospects</a></p></div>
+      {:else if workspace === "prospects"}
+        {#await import("./pages/Prospects.svelte")}{@render pageLoading()}{:then { default: Prospects }}
+          <Prospects {prospects} audits={prospectAudits} {version} onchanged={refresh}
+            selected={route.page === "prospect" ? route.id : auditProspect} auditId={route.page === "audit" ? route.id : null} stage={route.page === "prospects" ? route.stage : ""} />
+        {:catch}{@render pageFailed()}{/await}
       {:else if route.page === "prospect-settings"}
         {#await import("./pages/AuditSettings.svelte")}{@render pageLoading()}{:then { default: AuditSettings }}<AuditSettings />{:catch}{@render pageFailed()}{/await}
       {:else}
@@ -447,7 +451,16 @@
   .badge { min-width: 20px; padding: 1px 6px; border-radius: var(--radius-pill); background: var(--surface-3); color: var(--text-2); font-size: var(--fs-xs); font-weight: 600; text-align: center; }
   nav a[aria-current="page"] .badge { background: var(--axis); color: var(--text); }
   .page { min-width: 0; }
-  .me { margin-top: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 8px 0; border-top: 1px solid var(--line); font-size: var(--fs-sm); }
+  /* A workspace runs to the edges and fills the height; its panes scroll, not the page. */
+  .content.wide { padding: 0; max-width: none; }
+  .content.wide .page { height: 100%; }
+  @media (min-width: 1100px) { .content.wide { height: 100dvh; overflow: hidden; } }
+  .settings { display: flex; align-items: center; gap: 10px; height: var(--control-md); margin-top: auto; padding: 0 10px; border-radius: var(--radius-sm); text-decoration: none; font-size: var(--fs-md); font-weight: 500; color: var(--text-2); transition: color 0.12s, background 0.12s; }
+  .settings svg { flex: none; color: var(--muted); }
+  .settings:hover:not([aria-current="page"]) { color: var(--text); background: var(--surface); }
+  .settings[aria-current="page"] { color: var(--text); font-weight: 600; background: var(--surface-3); }
+  .settings[aria-current="page"] svg { color: var(--text); }
+  .me { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 8px 0; border-top: 1px solid var(--line); font-size: var(--fs-sm); }
   .state { display: flex; align-items: center; gap: 10px; }
   .email { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
   .live { display: inline-flex; align-items: center; gap: 7px; font-size: var(--fs-xs); font-weight: 500; color: var(--muted); }
@@ -458,7 +471,7 @@
   .banner { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
   .topbar { display: none; }
   @media (max-width: 860px) {
-    .shell { grid-template-columns: minmax(0, 1fr); }
+    .shell { grid-template-columns: minmax(0, 1fr); align-content: start; }
     .topbar { display: flex; align-items: center; gap: 4px; position: sticky; top: 0; z-index: 20; height: 52px; padding: 0 6px; background: var(--ink); border-bottom: 1px solid var(--line); }
     .menubtn { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border: 0; border-radius: var(--radius-md); background: none; color: var(--text); }
     .menubtn:hover { background: var(--surface-2); }
@@ -467,7 +480,7 @@
     .rail { position: fixed; z-index: 30; inset: 0 auto 0 0; width: 264px; transform: translateX(-100%); transition: transform 0.3s var(--ease); }
     .rail.open { transform: none; box-shadow: 20px 0 60px rgba(0,0,0,0.6); }
     .find { height: 40px; }
-    nav a { height: 40px; }
+    nav a, .settings { height: 40px; }
     .closenav { display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: var(--radius-md); background: none; color: var(--text-2); font-size: var(--fs-xl); line-height: 1; }
     .closenav:hover { color: var(--text); background: var(--surface-2); }
     .scrim { display: block; position: fixed; inset: 0; z-index: 25; border: 0; padding: 0; background: rgba(0, 0, 0, 0.6); cursor: default; }

@@ -1,26 +1,35 @@
 <script lang="ts">
-  // The leads pipeline. One list, grouped by stage in the order a lead moves
-  // through it, so there is nothing to filter: open work is on top, finished
-  // work is folded below. Every row carries its next step as a button.
-  import db from "$db";
+  // The leads workspace. The stages run across the top in the order a lead
+  // moves through them; the leads at the chosen stage are on the left; the open
+  // lead, with its next step, is on the right. Nothing opens on another page.
   import Icon from "../components/Icon.svelte";
   import Menu, { type MenuItem } from "../components/Menu.svelte";
   import Confirm from "../components/Confirm.svelte";
-  import PageHeader from "../components/PageHeader.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   import ExportDialog from "../components/ExportDialog.svelte";
   import LeadForm from "../components/LeadForm.svelte";
+  import StageBar from "../components/StageBar.svelte";
+  import LeadDetail from "./LeadDetail.svelte";
+  import db from "$db";
   import { by, text } from "../lib/sort.ts";
   import { ago, money } from "../lib/format.ts";
-  import { intent } from "../lib/nav.svelte.ts";
+  import { arrival, intent } from "../lib/nav.svelte.ts";
   import { messageOf, toast } from "../lib/toast.svelte.ts";
-  import { LEAD_GROUPS, LEAD_LABEL, leadNext, type LeadStep } from "../lib/pipeline.ts";
+  import { LEAD_LABEL, LEAD_STAGES, latestAudits, leadQuote, leadStage, type LeadStage } from "../lib/pipeline.ts";
+  import { quoteNo, statusLabel } from "../lib/quotes.ts";
   import { leadsView as v } from "../lib/view.svelte.ts";
-  import { LEAD_STATUSES, type Client, type Lead, type LeadStatus, type ProposalRow, type Quote } from "../lib/types.ts";
+  import { LEAD_STATUSES, type AuditRow, type Client, type Lead, type LeadStatus, type Project, type ProjectService, type Prospect, type ProposalRow, type Quote } from "../lib/types.ts";
 
-  let { leads, quotes, clients, proposals, view, onstatus, onchanged }: {
-    leads: Lead[]; quotes: Quote[]; clients: Client[]; proposals: ProposalRow[]; view: "list" | "board";
-    onstatus: (id: string, s: LeadStatus) => void | Promise<void>;
+  let { leads, quotes, clients, proposals, projects, projectLines, prospects, audits, view, selected = null, stage = "", version, onstatus, onchanged }: {
+    leads: Lead[]; quotes: Quote[]; clients: Client[]; proposals: ProposalRow[];
+    projects: Project[]; projectLines: ProjectService[]; prospects: Prospect[]; audits: AuditRow[];
+    view: "list" | "board";
+    /** The lead in the address, if one is. */
+    selected?: string | null;
+    /** The stage in the address, if one is. */
+    stage?: string;
+    version: number;
+    onstatus: (id: string, s: LeadStatus) => Promise<void>;
     onchanged: () => void;
   } = $props();
 
@@ -35,81 +44,77 @@
   let over = $state<LeadStatus | null>(null);
   let confirm: Confirm;
 
+  // Two panes need room. Below this the list and the record take turns.
+  let wide = $state(matchMedia("(min-width: 1100px)").matches);
+  $effect(() => {
+    const mq = matchMedia("(min-width: 1100px)");
+    const on = () => (wide = mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  });
+
   // "New lead" from the command bar opens the form here.
   $effect(() => {
     if (intent.do === "new") { intent.do = ""; adding = true; }
   });
 
-  const ctx = $derived({ clients, proposals });
-  const searched = $derived.by(() => {
-    const s = v.q.trim().toLowerCase();
-    if (!s) return leads;
-    return leads.filter((l) => [l.name, l.company ?? "", l.email, l.phone ?? ""].some((x) => x.toLowerCase().includes(s)));
-  });
+  const isStage = (s: string): s is LeadStage => LEAD_STAGES.some((x) => x.key === s);
+  const name = (l: Lead) => l.company || l.name;
+  const counts = $derived(Object.fromEntries(LEAD_STAGES.map((s) => [s.key, leads.filter((l) => leadStage(l) === s.key).length])) as Record<LeadStage, number>);
+  const sel = $derived(selected ? leads.find((l) => l.id === selected) ?? null : null);
+  // The stage showing: the open lead's own, else the one asked for, else where you were, else the first with work in it.
+  const at = $derived<LeadStage>(sel ? leadStage(sel) : isStage(stage) ? stage : isStage(v.stage) ? v.stage : LEAD_STAGES.find((s) => !s.closed && counts[s.key])?.key ?? "new");
+  $effect(() => { v.stage = at; });
+  const here = $derived(LEAD_STAGES.find((s) => s.key === at)!);
+
+  const q = $derived(v.q.trim().toLowerCase());
   const order = $derived.by(() => {
     const recent = (a: Lead, b: Lead) => b.updated_at.localeCompare(a.updated_at);
     if (v.sort === "value") return by<Lead>((a, b) => b.value_monthly - a.value_monthly, (a, b) => b.value_one_time - a.value_one_time, recent);
-    if (v.sort === "name") return by<Lead>((a, b) => text(a.company || a.name, b.company || b.name), recent);
+    if (v.sort === "name") return by<Lead>((a, b) => text(name(a), name(b)), recent);
     return recent;
   });
-  const groups = $derived(LEAD_GROUPS.map((g) => {
-    const rows = searched.filter((l) => (g.key === "archived" ? !!l.archived_at : !l.archived_at && l.status === g.key)).sort(order);
-    // A search opens every group that has a match; otherwise each group is as you left it.
-    const open = v.q.trim() ? rows.length > 0 : !(v.folded[g.key] ?? g.folded);
-    return { ...g, rows, open, monthly: rows.reduce((s, l) => s + l.value_monthly, 0) };
-  }).filter((g) => g.key !== "archived" || g.rows.length));
+  const searched = $derived(q ? leads.filter((l) => [l.name, l.company ?? "", l.email, l.phone ?? ""].some((x) => x.toLowerCase().includes(q))) : leads);
+  const rows = $derived((q ? searched : leads.filter((l) => leadStage(l) === at)).slice().sort(order));
   const columns = $derived(LEAD_STATUSES.map((st) => ({ status: st, leads: searched.filter((l) => !l.archived_at && l.status === st).sort(order) })));
-  const openLeads = $derived(leads.filter((l) => !l.archived_at && ["new", "contacted", "proposal"].includes(l.status)));
-  const summary = $derived(openLeads.length
-    ? `${openLeads.length} open · ${money(openLeads.reduce((s, l) => s + l.value_monthly, 0))}/mo in play`
-    : "Nothing open right now");
-  const shown = $derived(view === "board" ? columns.flatMap((c) => c.leads) : groups.flatMap((g) => g.rows));
-
-  // A lead's page steps through the list in the order it is shown here.
+  const shown = $derived(view === "board" ? columns.flatMap((c) => c.leads) : rows);
   $effect(() => { v.order = shown.map((l) => l.id); });
 
-  const name = (l: Lead) => l.company || l.name;
-  const fold = (key: string, open: boolean) => (v.folded[key] = open);
+  // On a wide screen a stage always has a lead open: the first one, until you pick another.
+  const openId = $derived(view === "board" ? null : selected ?? (wide ? rows[0]?.id ?? null : null));
+  const open = $derived(openId ? leads.find((l) => l.id === openId) ?? null : null);
+  const la = $derived(latestAudits(audits));
+  const openProspect = $derived(openId ? prospects.find((p) => p.lead_id === openId) ?? null : null);
 
-  async function run(fn: () => Promise<unknown>, failMsg: string, done?: string) {
+  const tabs = $derived(LEAD_STAGES.filter((s) => s.key !== "archived" || counts.archived || at === "archived")
+    .map((s) => ({ key: s.key, label: s.label, count: counts[s.key], href: `#/leads?stage=${s.key}`, closed: s.closed })));
+  const openLeads = $derived(leads.filter((l) => !l.archived_at && ["new", "contacted", "proposal"].includes(l.status)));
+  const summary = $derived(openLeads.length ? `${openLeads.length} open · ${money(openLeads.reduce((s, l) => s + l.value_monthly, 0))}/mo in play` : "Nothing open right now");
+
+  function line(l: Lead): string {
+    const qt = leadQuote(l.id, proposals);
+    return [q ? (l.archived_at ? "Archived" : LEAD_LABEL[l.status]) : "", l.company ? l.name : l.email, qt && !["won", "lost"].includes(l.status) ? `${quoteNo(qt)} ${statusLabel(qt).toLowerCase()}` : ""].filter(Boolean).join(" · ");
+  }
+
+  // The page title takes focus on arrival, unless a lead is open: then its name does.
+  function heading(el: HTMLElement) {
+    el.tabIndex = -1;
+    if (!selected && arrival.pending) { arrival.pending = false; el.focus({ preventScroll: true }); }
+  }
+
+  // --- Board ---
+  async function archive(l: Lead) {
+    if (!(await confirm.ask({ title: `Archive ${name(l)}?`, body: "It leaves your pipeline and stats, but nothing is deleted. You can restore it from the Archived stage.", action: "Archive" }))) return;
     try {
-      await fn();
-      if (done) toast.success(done);
+      await db.archiveLead(l.id, true);
+      toast.success(`${name(l)} was archived.`);
     } catch (e) {
-      toast.error(messageOf(e, failMsg));
+      toast.error(messageOf(e, "Couldn't archive the lead."));
     }
     onchanged();
   }
-  async function archive(l: Lead) {
-    if (!(await confirm.ask({ title: `Archive ${name(l)}?`, body: "It leaves your pipeline and stats, but nothing is deleted. You can restore it from the Archived group at the bottom of this list.", action: "Archive" }))) return;
-    await run(() => db.archiveLead(l.id, true), "Couldn't archive the lead.", `${name(l)} was archived.`);
-  }
-  async function convert(l: Lead) {
-    if (!(await confirm.ask({ title: `Convert ${name(l)} to a client?`, body: "Creates a client with their contact details and the services and prices from their newest quote request. You can change anything after.", action: "Convert to client" }))) return;
-    try {
-      const cid = await db.convertLead(l.id);
-      onchanged();
-      location.hash = `#/clients/${cid}`;
-    } catch (e) {
-      toast.error(messageOf(e, "Couldn't convert this lead."));
-    }
-  }
-  function act(l: Lead, step: LeadStep) {
-    if (step.act === "contacted" || step.act === "reopen") onstatus(l.id, "contacted");
-    else if (step.act === "restore") run(() => db.archiveLead(l.id, false), "Couldn't restore the lead.", `${name(l)} is back in your pipeline.`);
-    else if (step.act === "convert") convert(l);
-  }
-  function more(l: Lead): MenuItem[] {
-    if (l.archived_at) return [{ label: "Open", onselect: () => (location.hash = `#/leads/${l.id}`) }];
-    const items: MenuItem[] = [{ label: "Email", hint: l.email, onselect: () => (location.href = `mailto:${l.email}`) }];
-    if (l.phone) items.push({ label: "Call", hint: l.phone, onselect: () => (location.href = "tel:" + l.phone!.replace(/[^0-9+]/g, "")) });
-    if (l.status !== "won") items.push({ label: "Create quote", onselect: () => (location.hash = `#/quotes?new=lead:${l.id}`) });
-    if (l.status !== "won" && l.status !== "lost") items.push({ label: "Mark won", onselect: () => onstatus(l.id, "won") }, { label: "Mark lost", onselect: () => onstatus(l.id, "lost") });
-    items.push({ label: "Archive", onselect: () => archive(l) });
-    return items;
-  }
   const moves = (l: Lead): MenuItem[] => [
-    ...LEAD_STATUSES.filter((st) => st !== l.status).map((st) => ({ label: `Move to ${LEAD_LABEL[st]}`, onselect: () => onstatus(l.id, st) })),
+    ...LEAD_STATUSES.filter((st) => st !== l.status).map((st) => ({ label: `Move to ${LEAD_LABEL[st]}`, onselect: () => { onstatus(l.id, st); } })),
     { label: "Archive", onselect: () => archive(l) },
   ];
   function drop(st: LeadStatus) {
@@ -120,124 +125,128 @@
   }
 </script>
 
-<PageHeader title="Leads" sub={summary}>
-  <Menu label="More actions for leads" items={[{ label: "Export", hint: "Download as Excel or CSV", disabled: !leads.length, onselect: () => (exporting = true) }]} />
-  <button class="btn primary" onclick={() => (adding = true)}><Icon name="plus" size={15} /> New lead</button>
-</PageHeader>
+<div class="ws" class:has-record={!!selected} class:board={view === "board"}>
+  <header class="ws-head">
+    <div class="ws-titles">
+      <h1 use:heading>Leads</h1>
+      <p class="sub">{summary}</p>
+    </div>
+    <div class="ws-tools">
+      <input class="input search" type="search" placeholder="Search leads" aria-label="Search leads by name, company, email or phone" bind:value={v.q} />
+      <div class="seg" role="group" aria-label="View">
+        <button aria-pressed={view === "list"} onclick={() => (location.hash = "#/leads")}>List</button>
+        <button aria-pressed={view === "board"} onclick={() => (location.hash = "#/board")}>Board</button>
+      </div>
+      <Menu label="More actions for leads" items={[{ label: "Export", hint: "Download as Excel or CSV", disabled: !leads.length, onselect: () => (exporting = true) }]} />
+      <button class="btn primary" onclick={() => (adding = true)}><Icon name="plus" size={15} /> New lead</button>
+    </div>
+  </header>
 
-<div class="toolbar">
-  <input class="input search" type="search" placeholder="Search leads" aria-label="Search leads by name, company, email or phone" bind:value={v.q} />
-  <span class="spacer"></span>
-  {#if view === "list"}
-    <label class="inline" for="lead-sort">Sort
-      <select id="lead-sort" class="input" bind:value={v.sort}>{#each SORTS as s (s.key)}<option value={s.key}>{s.label}</option>{/each}</select>
-    </label>
-  {/if}
-  <div class="seg" role="group" aria-label="View">
-    <button aria-pressed={view === "list"} onclick={() => (location.hash = "#/leads")}>List</button>
-    <button aria-pressed={view === "board"} onclick={() => (location.hash = "#/board")}>Board</button>
-  </div>
-</div>
-
-{#if !leads.length}
-  <section class="card"><EmptyState title="No leads yet" text="Quote requests from the website land here on their own. You can also add one by hand, or convert a prospect that replied.">
-    <button class="btn primary sm" onclick={() => (adding = true)}>New lead</button>
-    <a class="btn sm" href="#/prospects">Go to prospects</a>
-  </EmptyState></section>
-{:else if !searched.length}
-  <section class="card"><EmptyState title="No leads match “{v.q.trim()}”"><button class="btn sm" onclick={() => (v.q = "")}>Clear search</button></EmptyState></section>
-{:else if view === "list"}
-  <div class="glist">
-    {#each groups as g (g.key)}
-      <section class="ggroup" class:open={g.open} aria-label="{g.label}, {g.rows.length}">
-        <div class="ghead">
-          <h2>
-            <button class="gtoggle" aria-expanded={g.open} aria-controls="lg-{g.key}" onclick={() => fold(g.key, g.open)}>
-              <span class="chev"><Icon name="right" size={14} /></span>
-              <span>{g.label}</span>
-              <span class="gcount">{g.rows.length}</span>
-              {#if g.monthly}<span class="gsum">{money(g.monthly)}/mo</span>{/if}
-            </button>
-          </h2>
-          {#if g.hint && g.rows.length}<span class="ghint">{g.hint}</span>{/if}
+  {#if !leads.length}
+    <div class="ws-blank">
+      <EmptyState title="No leads yet" text="Quote requests from the website land here on their own. You can also add one by hand, or convert a prospect that replied.">
+        <button class="btn primary" onclick={() => (adding = true)}>New lead</button>
+        <a class="btn" href="#/prospects">Go to prospects</a>
+      </EmptyState>
+    </div>
+  {:else if view === "board"}
+    <div class="boardwrap">
+      <div class="boardgrid">
+        {#each columns as col (col.status)}
+          <section
+            class="col" class:over={over === col.status} aria-label="{LEAD_LABEL[col.status]}, {col.leads.length}"
+            ondragover={(e) => { e.preventDefault(); over = col.status; }}
+            ondragleave={() => (over = over === col.status ? null : over)}
+            ondrop={(e) => { e.preventDefault(); drop(col.status); }}
+          >
+            <header><h2>{LEAD_LABEL[col.status]} <span class="muted num">{col.leads.length}</span></h2><span class="muted num">{money(col.leads.reduce((s, l) => s + l.value_monthly, 0))}/mo</span></header>
+            <div class="stack">
+              {#each col.leads as l (l.id)}
+                <article
+                  class="lead" draggable="true" class:dragging={dragging === l.id}
+                  ondragstart={(e) => { dragging = l.id; e.dataTransfer?.setData("text/plain", l.id); }}
+                  ondragend={() => { dragging = null; over = null; }}
+                >
+                  <div class="top">
+                    <a href="#/leads/{l.id}"><strong>{name(l)}</strong></a>
+                    <Menu label="Move {name(l)}" items={moves(l)} />
+                  </div>
+                  <span class="muted small">{l.company ? l.name : l.email}</span>
+                  <div class="row">
+                    <span class="num amt">{money(l.value_monthly)}<small>/mo</small></span>
+                    <span class="muted small">{ago(l.updated_at)}</span>
+                  </div>
+                </article>
+              {:else}
+                <p class="dropzone muted">Drop a lead here</p>
+              {/each}
+            </div>
+          </section>
+        {/each}
+      </div>
+    </div>
+  {:else}
+    <div class="ws-stages">
+      <StageBar label="Lead stages" {tabs} value={q ? "" : at} flow onpick={() => (v.q = "")} />
+    </div>
+    <div class="ws-body">
+      <section class="ws-list" aria-label={q ? "Search results" : `${here.label} leads`}>
+        <div class="ws-listhead">
+          {#if q}
+            <p class="hint">{rows.length} {rows.length === 1 ? "lead matches" : "leads match"} “{v.q.trim()}” across every stage.</p>
+            <div class="bar"><button class="linkbtn" onclick={() => (v.q = "")}>Clear search</button></div>
+          {:else}
+            <p class="hint">{here.hint}</p>
+            {#if rows.length > 1}
+              <div class="bar">
+                <span class="num">{rows.length} leads</span>
+                <label>Sort <select aria-label="Sort leads" bind:value={v.sort}>{#each SORTS as s (s.key)}<option value={s.key}>{s.label}</option>{/each}</select></label>
+              </div>
+            {/if}
+          {/if}
         </div>
-        {#if g.open}
-          <ul class="grows" id="lg-{g.key}">
-            {#each g.rows as l (l.id)}
-              {@const step = leadNext(l, ctx)}
-              <li class="grow">
-                <a class="gmain" href="#/leads/{l.id}">
-                  <strong>{name(l)}</strong>
-                  <span>{l.company ? l.name + " · " : ""}{l.email}</span>
+        {#if rows.length}
+          <ul class="ws-rows">
+            {#each rows as l (l.id)}
+              <li class="ws-row">
+                <a href="#/leads/{l.id}" aria-current={openId === l.id ? "true" : undefined}>
+                  <span class="nm">{name(l)}</span>
+                  <span class="sb">{line(l)}</span>
+                  <span class="rt"><strong class="num">{money(l.value_monthly)}<small>/mo</small></strong><span>{ago(l.updated_at)}</span></span>
                 </a>
-                <span class="gcell r strong num w-val">{money(l.value_monthly)}<small>/mo</small>{#if l.value_one_time}<br /><small>{money(l.value_one_time)} one time</small>{/if}</span>
-                <span class="gcell r hide-md w-ago">{ago(l.updated_at)}</span>
-                <span class="gacts">
-                  {#if step.act === "link"}<a class="btn sm" href={step.href}>{step.label}</a>
-                  {:else}<button class="btn sm" onclick={() => act(l, step)}>{step.label}</button>{/if}
-                  <Menu label="More actions for {name(l)}" items={more(l)} />
-                </span>
               </li>
-            {:else}
-              <li class="gnone">No leads here.</li>
             {/each}
           </ul>
+        {:else}
+          <p class="ws-none">{q ? "No leads match." : here.empty}</p>
         {/if}
       </section>
-    {/each}
-  </div>
-{:else}
-  <div class="board">
-    {#each columns as col (col.status)}
-      <section
-        class="col" class:over={over === col.status} aria-label="{LEAD_LABEL[col.status]}, {col.leads.length}"
-        ondragover={(e) => { e.preventDefault(); over = col.status; }}
-        ondragleave={() => (over = over === col.status ? null : over)}
-        ondrop={(e) => { e.preventDefault(); drop(col.status); }}
-      >
-        <header><h2>{LEAD_LABEL[col.status]} <span class="muted num">{col.leads.length}</span></h2><span class="muted num">{money(col.leads.reduce((s, l) => s + l.value_monthly, 0))}/mo</span></header>
-        <div class="stack">
-          {#each col.leads as l (l.id)}
-            <article
-              class="lead" draggable="true" class:dragging={dragging === l.id}
-              ondragstart={(e) => { dragging = l.id; e.dataTransfer?.setData("text/plain", l.id); }}
-              ondragend={() => { dragging = null; over = null; }}
-            >
-              <div class="top">
-                <a href="#/leads/{l.id}"><strong>{name(l)}</strong></a>
-                <Menu label="Move {name(l)}" items={moves(l)} />
-              </div>
-              <span class="muted small">{l.company ? l.name : l.email}</span>
-              <div class="row">
-                <span class="num amt">{money(l.value_monthly)}<small>/mo</small></span>
-                <span class="muted small">{ago(l.updated_at)}</span>
-              </div>
-            </article>
-          {:else}
-            <p class="dropzone muted">Drop a lead here</p>
-          {/each}
-        </div>
+
+      <section class="ws-pane" aria-label="Lead">
+        {#if openId}
+          {#key openId}
+            <LeadDetail id={openId} {version} {onstatus} {onchanged} back={{ href: `#/leads?stage=${at}`, label: q ? "Leads" : `Leads · ${here.label}` }}
+              clientFor={clients.find((c) => c.lead_id === openId)?.id ?? null}
+              projects={projects.filter((p) => p.lead_id === openId)} {projectLines}
+              proposals={proposals.filter((p) => p.lead_id === openId)}
+              prospect={openProspect} prospectAudit={openProspect ? la.latest.get(openProspect.id) ?? null : null}
+              known={!!open} />
+          {/key}
+        {:else}
+          <div class="ws-blank"><EmptyState title={q ? "No leads match" : `Nothing in ${here.label}`} text={q ? "Try another name, company, email or phone number." : here.empty} /></div>
+        {/if}
       </section>
-    {/each}
-  </div>
-{/if}
+    </div>
+  {/if}
+</div>
 
 <ExportDialog open={exporting} onclose={() => (exporting = false)} {leads} {shown} {quotes} {clients} />
 <LeadForm open={adding} onclose={() => (adding = false)} onsaved={(id) => { adding = false; onchanged(); location.hash = `#/leads/${id}`; }} />
 <Confirm bind:this={confirm} />
 
 <style>
-  .ghint { flex: none; font-size: var(--fs-xs); color: var(--muted); }
-  .w-val { width: 132px; line-height: 1.25; }
-  .w-ago { width: 76px; }
-  .gacts { width: 212px; justify-content: flex-end; }
-  @media (max-width: 640px) {
-    .ghint { display: none; }
-    .w-val { width: auto; }
-    .gacts { width: 100%; justify-content: space-between; }
-  }
-
-  .board { display: grid; grid-template-columns: repeat(5, minmax(196px, 1fr)); gap: 10px; overflow-x: auto; padding-bottom: 12px; align-items: start; }
+  .boardwrap { flex: 1; min-height: 0; overflow: auto; padding: 4px 20px 24px; border-top: 1px solid var(--line); }
+  .boardgrid { display: grid; grid-template-columns: repeat(5, minmax(196px, 1fr)); gap: 10px; align-items: start; padding-top: 16px; }
   .col { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; min-height: 240px; transition: border-color 0.12s, background 0.12s; }
   .col.over { border-color: var(--lime); background: color-mix(in srgb, var(--lime) 4%, var(--surface)); }
   .col > header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 4px 4px 10px; font-size: var(--fs-xs); }
@@ -256,14 +265,15 @@
   .amt small { font-size: var(--fs-xs); color: var(--muted); font-weight: 500; }
   .dropzone { font-size: var(--fs-sm); text-align: center; padding: 24px 8px; border: 1px dashed var(--line-2); border-radius: var(--radius-md); }
   /* Smaller screens: swipe column by column, with a peek of the next. */
-  @media (max-width: 1100px) {
-    .board {
-      grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(260px, 46%);
+  @media (max-width: 1099px) {
+    .boardwrap { overflow: visible; padding: 0; }
+    .boardgrid {
+      grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(260px, 46%); overflow-x: auto;
       scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none;
-      margin: 0 calc(-1 * var(--gutter)); padding: 0 var(--gutter) 12px; scroll-padding: 0 var(--gutter);
+      padding: 16px 16px 12px; scroll-padding: 0 16px;
     }
-    .board::-webkit-scrollbar { display: none; }
+    .boardgrid::-webkit-scrollbar { display: none; }
     .col { scroll-snap-align: start; }
   }
-  @media (max-width: 640px) { .board { grid-auto-columns: 84%; } }
+  @media (max-width: 640px) { .boardgrid { grid-auto-columns: 84%; } }
 </style>

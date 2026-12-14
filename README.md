@@ -126,19 +126,29 @@ sign-in). Sessions end when the tab closes or after 30 minutes idle.
 
 How the dashboard is laid out:
 
-- The menu follows the work: **Prospects** become **Leads**, leads get
-  **Quotes**, and a won quote becomes a **Client** with **Projects** and
-  **Reports**. The count beside a menu item is how many things in it are
+- The menu follows the work. **Sales** holds **Prospects**, **Leads** and
+  **Quotes**; **Clients** holds **Clients**, **Projects** and **Reports**.
+  **Settings** at the bottom keeps every setup page in one place (services and
+  prices, quote templates, quote emails, prospect audits, report template,
+  report emails). The count beside a menu item is how many things in it are
   waiting on you.
-- **Home** lists what needs attention (new leads, replies, drafts, audits ready
-  to send), then where the pipeline stands, then the numbers.
+- **Home** opens with a map of the whole pipeline, from prospect to client,
+  with a count at every stage (a dot marks the stages where the next move is
+  yours). Below it, **Do next** lists what to act on, then the numbers.
+- **Prospects** and **Leads** work the same way. The stages run across the top
+  in order, the people in the chosen stage are listed on the left, and the one
+  you pick opens on the right, so you never leave the page to work down a list.
+  On a phone it is the list first, then the record with a back link.
+- Every record opens with **Next step**: what to do now in plain words, and the
+  button that does it (Scan website, Send report, Convert to lead, Mark
+  contacted, Create quote, Convert to client). Doing it moves the record to its
+  next stage. The Stage menu in the corner moves it by hand.
+  `dashboard/src/lib/pipeline.ts` decides the stages and next steps.
+- Quotes, Clients, Projects and Reports share one layout: a one line summary,
+  status filters, search, then the table.
 - **Search** (the button at the top of the menu, or Ctrl+K, Command+K on a Mac)
   finds any lead, prospect, client, quote or project, jumps to any page, and
   starts actions. Typing a web address offers to scan it.
-- Leads and Prospects are lists grouped by step. Every row has one button for
-  its next step (Mark contacted, Create quote, Scan, Review and send, Convert to
-  lead), and a record's page shows the same step as its main button.
-  `dashboard/src/lib/pipeline.ts` decides the groups and next steps.
 
 ### Deploy (Cloudflare Pages)
 
@@ -349,12 +359,12 @@ How it's kept safe:
    workflow (Test reports checked). Drafts appear under Reports, Test reports,
    in a few minutes. Edit one, Save, watch the preview refresh, then Send now:
    it arrives in your inbox. Hold another and check it stays put.
-8. **Go live** before the Monday you want clients to get them: Reports,
-   Settings, Live.
+8. **Go live** before the Monday you want clients to get them: Settings,
+   Report emails, Live.
 
 ## Prospecting (security audits)
 
-**Prospects** (in the menu under Pipeline) is outbound lead generation for the
+**Prospects** (in the menu under Sales) is outbound lead generation for the
 security side: find a local business, run an external security audit on its
 public web presence, and send it a branded report. It mirrors the quote and
 patch-report pipelines and shares their safety model.
@@ -385,7 +395,7 @@ patch-report pipelines and shares their safety model.
   and a report PDF. The audit, its findings, the email that carries the report
   and the prospect's history are all on the prospect's page, where the report
   is reviewed, edited and sent.
-- **Preview vs live** works like patch reports (Prospects, the More menu, Audit settings):
+- **Preview vs live** works like patch reports (Settings, Prospect audits):
   **preview** (the starting mode) sends every audit email to henry@cyberx.la
   only; **live** sends to the prospect, with replies to Henry. Test audits
   always stay in preview. Two master switches (passive, active) turn each kind
@@ -415,7 +425,7 @@ original record stays, and "Show removed" brings it back.
 
 ## Quotes
 
-**Quotes** (in the menu under Pipeline) are the quotes you send. The website's
+**Quotes** (in the menu under Sales) are the quotes you send. The website's
 Build Your Quote submissions are **quote requests**, shown on each lead's page;
 they're separate things (`public.quotes` in the database is the requests,
 `public.proposals` is the quotes you send).

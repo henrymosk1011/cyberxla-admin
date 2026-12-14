@@ -8,7 +8,7 @@
   import DidItems from "../components/DidItems.svelte";
   import LoadState from "../components/LoadState.svelte";
   import PageHeader from "../components/PageHeader.svelte";
-  import ReportsNav from "../components/ReportsNav.svelte";
+  import SettingsNav from "../components/SettingsNav.svelte";
   import SaveBar from "../components/SaveBar.svelte";
   import { guardUnsaved } from "../lib/nav.svelte.ts";
   import { messageOf } from "../lib/toast.svelte.ts";
@@ -109,12 +109,9 @@
   </div>
 {/snippet}
 
-<PageHeader title="Report template">
-  {#snippet meta()}
-    <p class="lead">Every new report starts from this wording and order. Changes apply to reports generated after you save; reports already made don't change. Words in curly brackets, like <code>{"{computers}"}</code>, are filled in with each report's numbers and dates.</p>
-  {/snippet}
-</PageHeader>
-<ReportsNav current="template" />
+<PageHeader title="Settings" sub="Report template. The wording and order every new patch report starts from." />
+<SettingsNav current="report-template" />
+<p class="lead">Changes apply to reports generated after you save; reports already made don't change. Words in curly brackets, like <code>{"{computers}"}</code>, are filled in with each report's numbers and dates.</p>
 
 {#if !draft || !p}
   <LoadState error={loadError} what="the template" onretry={() => { loadError = ""; load(); }} />
@@ -240,7 +237,7 @@
 <Confirm bind:this={confirm} />
 
 <style>
-  .lead { color: var(--text-2); font-size: var(--fs-md); max-width: 760px; margin-top: 10px; }
+  .lead { color: var(--text-2); font-size: var(--fs-md); max-width: 760px; margin-bottom: 16px; }
   code { font-family: var(--mono); font-size: 1em; color: var(--lime); }
   .layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
   .main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }

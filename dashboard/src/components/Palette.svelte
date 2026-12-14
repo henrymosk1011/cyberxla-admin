@@ -33,19 +33,20 @@
   ];
   const PAGES: Item[] = [
     { id: "p-home", group: "Go to", label: "Home", icon: "arrow-right", run: to("#/"), words: "overview dashboard" },
-    { id: "p-prospects", group: "Go to", label: "Prospects", icon: "arrow-right", run: to("#/prospects"), words: "audits" },
+    { id: "p-prospects", group: "Go to", label: "Prospects", icon: "arrow-right", run: to("#/prospects"), words: "outreach cold scan" },
     { id: "p-leads", group: "Go to", label: "Leads", icon: "arrow-right", run: to("#/leads"), words: "pipeline" },
     { id: "p-board", group: "Go to", label: "Leads board", icon: "arrow-right", run: to("#/board"), words: "kanban" },
     { id: "p-quotes", group: "Go to", label: "Quotes", icon: "arrow-right", run: to("#/quotes"), words: "proposals" },
     { id: "p-clients", group: "Go to", label: "Clients", icon: "arrow-right", run: to("#/clients") },
     { id: "p-projects", group: "Go to", label: "Projects", icon: "arrow-right", run: to("#/projects") },
     { id: "p-reports", group: "Go to", label: "Reports", icon: "arrow-right", run: to("#/reports"), words: "patch" },
-    { id: "p-services", group: "Go to", label: "Services", icon: "arrow-right", run: to("#/services"), words: "catalog prices" },
-    { id: "p-audit-settings", group: "Go to", label: "Audit settings", icon: "arrow-right", run: to("#/prospects/settings"), words: "prospects preview live mode" },
-    { id: "p-quote-templates", group: "Go to", label: "Quote templates", icon: "arrow-right", run: to("#/quotes/templates") },
-    { id: "p-quote-settings", group: "Go to", label: "Quote settings", icon: "arrow-right", run: to("#/quotes/settings") },
     { id: "p-payments", group: "Go to", label: "Payments", icon: "arrow-right", run: to("#/quotes/payments"), words: "stripe" },
-    { id: "p-report-settings", group: "Go to", label: "Report settings", icon: "arrow-right", run: to("#/reports/settings") },
+    { id: "p-services", group: "Settings", label: "Services and prices", icon: "arrow-right", run: to("#/services"), words: "settings catalog packages" },
+    { id: "p-quote-templates", group: "Settings", label: "Quote templates", icon: "arrow-right", run: to("#/quotes/templates"), words: "settings" },
+    { id: "p-quote-settings", group: "Settings", label: "Quote emails", icon: "arrow-right", run: to("#/quotes/settings"), words: "settings sender" },
+    { id: "p-audit-settings", group: "Settings", label: "Prospect audits", icon: "arrow-right", run: to("#/prospects/settings"), words: "settings preview live mode scanner" },
+    { id: "p-report-template", group: "Settings", label: "Report template", icon: "arrow-right", run: to("#/reports/template"), words: "settings patch pdf" },
+    { id: "p-report-settings", group: "Settings", label: "Report emails", icon: "arrow-right", run: to("#/reports/settings"), words: "settings patch schedule" },
     { id: "p-signout", group: "Account", label: "Sign out", icon: "arrow-left", run: () => onsignout() },
   ];
 

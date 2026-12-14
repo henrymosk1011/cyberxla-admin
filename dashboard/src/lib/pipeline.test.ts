@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { attention, latestAudits, leadNext, looksLikeSite, prospectNext, reopenedStatus } from "./pipeline.ts";
+import { attention, latestAudits, leadGuide, leadStage, LEAD_STAGES, looksLikeSite, prospectGuide, prospectStage, PROSPECT_STAGES, reopenedStatus } from "./pipeline.ts";
 import type { AuditRow, Client, Lead, Prospect, ProposalRow } from "./types.ts";
 
 const lead = (o: Partial<Lead>): Lead => ({ id: "l1", created_at: "2026-01-01", updated_at: "2026-01-01", name: "Sam Lee", company: "Acme", email: "sam@acme.example", phone: null, status: "new", source: "manual", value_monthly: 0, value_one_time: 0, archived_at: null, ...o });
@@ -9,31 +9,51 @@ const prospect = (o: Partial<Prospect>): Prospect => ({ id: "p1", created_at: "2
 const audit = (o: Partial<AuditRow>): AuditRow => ({ id: "a1", created_at: "2026-01-02", prospect_id: "p1", scan_status: "done", delivery: "none", ...o } as AuditRow);
 const none = { clients: [] as Client[], proposals: [] as ProposalRow[] };
 
+const main = (g: { actions: { label: string; kind?: string }[] }) => g.actions.find((a) => a.kind === "primary")?.label;
+
 test("a lead's next step follows its stage and its quotes", () => {
-  assert.equal(leadNext(lead({}), none).label, "Mark contacted");
-  assert.deepEqual(leadNext(lead({ status: "contacted" }), none), { act: "link", label: "Create quote", href: "#/quotes?new=lead:l1" });
-  assert.equal(leadNext(lead({ status: "contacted" }), { clients: [], proposals: [quote({})] }).label, "Finish Q1001");
-  assert.equal(leadNext(lead({ status: "proposal" }), { clients: [], proposals: [quote({ status: "viewed" })] }).label, "Q1001 · Viewed");
-  assert.equal(leadNext(lead({ status: "won" }), none).act, "convert");
-  assert.deepEqual(leadNext(lead({ status: "won" }), { clients: [{ id: "c1", lead_id: "l1" } as Client], proposals: [] }), { act: "link", label: "View client", href: "#/clients/c1" });
-  assert.equal(leadNext(lead({ status: "lost" }), none).act, "reopen");
-  assert.equal(leadNext(lead({ archived_at: "2026-02-01" }), none).act, "restore");
+  const fresh = leadGuide(lead({}), none);
+  assert.equal(fresh.title, "Reach out to Sam");
+  assert.equal(main(fresh), "Mark contacted");
+  assert.deepEqual(fresh.actions.map((a) => a.label), ["Mark contacted", "Email"]);
+  assert.deepEqual(leadGuide(lead({ phone: "(310) 555-0100" }), none).actions.at(-1), { act: "link", label: "Call", href: "tel:3105550100" });
+  assert.deepEqual(leadGuide(lead({ status: "contacted" }), none).actions[0], { act: "link", label: "Create quote", href: "#/quotes?new=lead:l1", kind: "primary" });
+  assert.equal(leadGuide(lead({ status: "contacted" }), { clients: [], proposals: [quote({})] }).title, "Finish quote Q1001");
+  assert.equal(leadGuide(lead({ status: "proposal" }), { clients: [], proposals: [quote({ status: "viewed" })] }).title, "Waiting on their answer to Q1001");
+  assert.equal(main(leadGuide(lead({ status: "proposal" }), { clients: [], proposals: [quote({ status: "changes_requested" })] })), "Revise quote");
+  assert.equal(main(leadGuide(lead({ status: "won" }), none)), "Convert to client");
+  assert.deepEqual(leadGuide(lead({ status: "won" }), { clients: [{ id: "c1", lead_id: "l1" } as Client], proposals: [] }).actions, [{ act: "link", label: "Open client", href: "#/clients/c1", kind: "primary" }]);
+  assert.equal(main(leadGuide(lead({ status: "lost" }), none)), "Reopen");
+  assert.equal(main(leadGuide(lead({ archived_at: "2026-02-01" }), none)), "Restore");
 });
 
 test("an archived quote doesn't count as a lead's quote", () => {
-  assert.equal(leadNext(lead({ status: "contacted" }), { clients: [], proposals: [quote({ archived_at: "2026-02-01" })] }).label, "Create quote");
+  assert.equal(main(leadGuide(lead({ status: "contacted" }), { clients: [], proposals: [quote({ archived_at: "2026-02-01" })] })), "Create quote");
 });
 
 test("a prospect's next step follows its audit", () => {
-  assert.equal(prospectNext(prospect({}), undefined).act, "scan");
-  assert.equal(prospectNext(prospect({ website: null }), undefined).label, "Add website");
-  assert.equal(prospectNext(prospect({}), audit({ scan_status: "failed" })).label, "Scan again");
-  assert.equal(prospectNext(prospect({ status: "auditing" }), audit({ scan_status: "running" })).act, "wait");
-  assert.equal(prospectNext(prospect({ status: "audited" }), audit({})).label, "Review and send");
-  assert.equal(prospectNext(prospect({ status: "contacted" }), audit({ delivery: "sent" })).act, "replied");
-  assert.equal(prospectNext(prospect({ status: "responded" }), audit({})).label, "Add email to convert");
-  assert.equal(prospectNext(prospect({ status: "responded", email: "office@harbor.example" }), audit({})).act, "convert");
-  assert.deepEqual(prospectNext(prospect({ status: "converted", lead_id: "l9" }), audit({})), { act: "link", label: "View lead", href: "#/leads/l9" });
+  assert.equal(main(prospectGuide(prospect({}), undefined)), "Scan website");
+  assert.equal(main(prospectGuide(prospect({ website: null }), undefined)), "Add website");
+  assert.equal(main(prospectGuide(prospect({}), audit({ scan_status: "failed" }))), "Try again");
+  const scanning = prospectGuide(prospect({ status: "auditing" }), audit({ scan_status: "running" }));
+  assert.equal(scanning.working, true);
+  assert.equal(scanning.actions[0]!.act, "cancel");
+  assert.equal(main(prospectGuide(prospect({ status: "audited" }), audit({}))), "Send preview");
+  assert.equal(main(prospectGuide(prospect({ status: "audited" }), audit({}), true)), "Send report");
+  assert.equal(main(prospectGuide(prospect({ status: "contacted" }), audit({ delivery: "sent" }))), "Mark replied");
+  assert.equal(main(prospectGuide(prospect({ status: "responded" }), audit({}))), "Add email");
+  assert.equal(main(prospectGuide(prospect({ status: "responded", email: "office@harbor.example" }), audit({}))), "Convert to lead");
+  assert.deepEqual(prospectGuide(prospect({ status: "converted", lead_id: "l9" }), audit({})).actions, [{ act: "link", label: "Open lead", href: "#/leads/l9", kind: "primary" }]);
+});
+
+test("a record sits in one stage", () => {
+  assert.equal(leadStage(lead({ status: "proposal" })), "proposal");
+  assert.equal(leadStage(lead({ status: "won", archived_at: "2026-02-01" })), "archived");
+  assert.equal(prospectStage(prospect({ status: "auditing" })), "new");
+  assert.equal(prospectStage(prospect({ status: "responded" })), "responded");
+  assert.equal(prospectStage(prospect({ archived_at: "2026-02-01" })), "archived");
+  assert.deepEqual(LEAD_STAGES.filter((s) => !s.closed).map((s) => s.key), ["new", "contacted", "proposal", "won"]);
+  assert.deepEqual(PROSPECT_STAGES.filter((s) => !s.closed).map((s) => s.key), ["new", "audited", "contacted", "responded", "converted"]);
 });
 
 test("a reopened prospect goes back to where its audit left it", () => {

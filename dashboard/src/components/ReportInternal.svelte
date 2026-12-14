@@ -388,7 +388,7 @@
   .hint { font-size: var(--fs-xs); color: var(--muted); }
   [tabindex="-1"]:focus { outline: none; }
   [tabindex="-1"]:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; border-radius: var(--radius-sm); }
-  .kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
   .kpis div { border: 1px solid var(--line); border-radius: var(--radius-md); padding: 10px 12px; min-width: 0; }
   .kpis dt { font-size: var(--fs-xs); color: var(--text-2); }
   .kpis dd { font-size: var(--fs-lg); font-weight: 650; font-variant-numeric: tabular-nums; }
